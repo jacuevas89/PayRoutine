@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cl.payroutine.datos.local.TemaVisual
 import cl.payroutine.ui.theme.*
 
 @Composable
@@ -47,7 +48,7 @@ internal fun Cabecera(
     accion: String? = null,
     alAccionar: (() -> Unit)? = null,
 ) {
-    Surface(color = Color.White) {
+    Surface(color = Superficie) {
         Column {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = if (volver == null) 44.dp else 56.dp).padding(horizontal = 16.dp),
@@ -82,7 +83,7 @@ internal fun Cuerpo(
 @Composable
 internal fun Tarjeta(
     modifier: Modifier = Modifier,
-    color: Color = Color.White,
+    color: Color = Superficie,
     espacio: Int = 4,
     relleno: Int = 16,
     alPulsar: (() -> Unit)? = null,
@@ -93,7 +94,7 @@ internal fun Tarjeta(
         modifier = modifier.clip(forma).then(if (alPulsar == null) Modifier else Modifier.clickable(onClick = alPulsar)),
         shape = forma,
         color = color,
-        border = if (color == Color.White) BorderStroke(1.dp, Borde) else null,
+        border = if (color == Superficie) BorderStroke(1.dp, Borde) else null,
     ) {
         Column(Modifier.padding(relleno.dp), verticalArrangement = Arrangement.spacedBy(espacio.dp), content = content)
     }
@@ -152,7 +153,7 @@ internal fun BotonIcono(
     icono: String,
     descripcion: String,
     alPulsar: (() -> Unit)? = null,
-    fondo: Color = Color.White,
+    fondo: Color = Superficie,
     circular: Boolean = false,
     color: Color = Texto,
 ) {
@@ -180,11 +181,11 @@ internal fun BotonPrincipal(
     val forma = RoundedCornerShape(14.dp)
     if (alPulsar != null) {
         Button(alPulsar, modifier.fillMaxWidth().height(46.dp), enabled = habilitado, shape = forma) {
-            Destacado(texto, Color.White)
+            Destacado(texto, TextoSobreAcento)
         }
     } else {
         Surface(modifier.fillMaxWidth().height(46.dp), shape = forma, color = VerdeMarca) {
-            Box(contentAlignment = Alignment.Center) { Destacado(texto, Color.White) }
+            Box(contentAlignment = Alignment.Center) { Destacado(texto, TextoSobreAcento) }
         }
     }
 }
@@ -203,13 +204,13 @@ internal fun Pildora(
         modifier = if (alPulsar == null) modifier else modifier.selectable(
             activa, enabled = habilitada, role = rol, onClick = alPulsar,
         ),
-        shape = CircleShape, color = if (activa) AzulNoche else Color.White,
+        shape = CircleShape, color = if (activa) AzulNoche else Superficie,
         border = if (activa) null else BorderStroke(1.dp, Borde),
     ) {
         Text(
             texto, Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             color = when {
-                activa -> Color.White
+                activa -> TextoSobreAcento
                 !habilitada -> TextoSecundario
                 else -> Texto
             },
@@ -224,6 +225,9 @@ internal fun Pildora(
 
 @Composable
 internal fun Segmentos(opciones: List<String>, activa: Int, seleccionar: ((Int) -> Unit)? = null) {
+    val oscuro = TemaActual == TemaVisual.Oscuro
+    val fondoActivo = if (oscuro) AzulNoche else Superficie
+    val textoActivo = if (oscuro) TextoSobreAcento else AzulNoche
     Row(
         Modifier.fillMaxWidth().background(FondoSelector, RoundedCornerShape(12.dp)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -232,12 +236,12 @@ internal fun Segmentos(opciones: List<String>, activa: Int, seleccionar: ((Int) 
             val forma = RoundedCornerShape(9.dp)
             Box(
                 Modifier.weight(1f).heightIn(min = 37.dp).clip(forma)
-                    .background(if (indice == activa) Color.White else Color.Transparent)
+                    .background(if (indice == activa) fondoActivo else Color.Transparent)
                     .then(if (seleccionar == null) Modifier else Modifier.clickable { seleccionar(indice) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(opcion, fontSize = 14.sp,
-                    color = if (indice == activa) AzulNoche else TextoSecundario,
+                    color = if (indice == activa) textoActivo else TextoSecundario,
                     fontWeight = if (indice == activa) FontWeight.Bold else FontWeight.Normal)
             }
         }
@@ -281,7 +285,7 @@ internal fun FilaDato(
 internal fun CampoDeEjemplo(etiqueta: String, valor: String, icono: String? = null, color: Color = Texto) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Etiqueta(etiqueta)
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, Borde)) {
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = Superficie, border = BorderStroke(1.dp, Borde)) {
             Row(
                 Modifier.heightIn(min = 46.dp).padding(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

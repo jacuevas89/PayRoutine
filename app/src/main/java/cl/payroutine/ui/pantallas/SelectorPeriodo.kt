@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cl.payroutine.datos.repositorio.aniosCronograma
 import cl.payroutine.ui.theme.FondoMarca
+import cl.payroutine.ui.theme.Superficie
 import java.time.Month
 import java.time.YearMonth
 
@@ -45,7 +46,7 @@ internal fun SelectorPeriodo(periodo: YearMonth, cerrar: () -> Unit, elegir: (Ye
     AlertDialog(
         onDismissRequest = cerrar,
         title = { Text("Elegir mes y año") },
-        containerColor = Color.White,
+        containerColor = Superficie,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CampoPeriodo("Año", anio, anios, Int::toString) { anio = it }
@@ -94,7 +95,7 @@ private fun <T> CampoPeriodo(
             modifier = Modifier.heightIn(max = 256.dp),
             scrollState = desplazamiento,
             shape = RoundedCornerShape(12.dp),
-            containerColor = Color.White,
+            containerColor = Superficie,
         ) {
             opciones.forEach { opcion ->
                 DropdownMenuItem(

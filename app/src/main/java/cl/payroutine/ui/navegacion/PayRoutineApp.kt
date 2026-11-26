@@ -20,7 +20,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +37,7 @@ import androidx.navigation.compose.rememberNavController
 import cl.payroutine.datos.local.entidad.TipoMovimiento
 import cl.payroutine.datos.local.entidad.RecordatorioMovimiento
 import cl.payroutine.datos.local.entidad.Usuario
+import cl.payroutine.datos.local.TemaVisual
 import cl.payroutine.datos.local.entidad.PreferenciasPresupuesto
 import cl.payroutine.datos.local.entidad.ConsejoAhorro
 import cl.payroutine.ui.pantallas.*
@@ -100,6 +100,7 @@ internal fun PayRoutineApp(
     usuarioDelAviso: String?,
     avisoDePresupuesto: Boolean,
     vencimientoDelAviso: Int?,
+    cambiarTema: (TemaVisual) -> Unit,
     consumirAviso: () -> Unit,
 ) {
     val estado by perfil.estado.collectAsState()
@@ -128,6 +129,7 @@ internal fun PayRoutineApp(
         usuarioDelAviso = usuarioDelAviso,
         avisoDePresupuesto = avisoDePresupuesto,
         vencimientoDelAviso = vencimientoDelAviso,
+        cambiarTema = cambiarTema,
         consumirAviso = consumirAviso,
         registrar = perfil::registrar,
     )
@@ -154,6 +156,7 @@ internal fun NavegacionPayRoutine(
     usuarioDelAviso: String? = null,
     avisoDePresupuesto: Boolean = false,
     vencimientoDelAviso: Int? = null,
+    cambiarTema: (TemaVisual) -> Unit = {},
     consumirAviso: () -> Unit = {},
     registrar: (String, String) -> Unit,
 ) {
@@ -167,13 +170,14 @@ internal fun NavegacionPayRoutine(
         val preferenciasFlujo = remember(presupuesto, usuario.id) { presupuesto?.preferencias(usuario.id) }
         val preferencias = preferenciasFlujo?.collectAsState(initial = null)?.value
         if (presupuesto != null && preferencias == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            AjustarBarraDeEstado(Superficie)
+            Box(Modifier.fillMaxSize().background(Superficie), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else if (presupuesto != null && preferencias?.configuracionPendiente == true) {
             val actual = inicio?.fecha?.let { YearMonth.from(it.hoy) } ?: YearMonth.now()
             var periodo by rememberSaveable { mutableStateOf(actual.toString()) }
             val mes = YearMonth.parse(periodo)
             val estadoOperacion by presupuesto.estadoOperacion.collectAsState()
-            AjustarBarraDeEstado(true)
+            AjustarBarraDeEstado(Fondo, Fondo)
             Scaffold(containerColor = Fondo) { espacio ->
                 Box(Modifier.fillMaxSize().padding(espacio).consumeWindowInsets(espacio)) {
                     PantallaConfigurarPresupuesto(
@@ -196,7 +200,10 @@ internal fun NavegacionPayRoutine(
                 prepararEdicion, guardarEdicion, eliminarDatos, limpiarErrorBorrado,
                 categorias, reintentarCategorias, crearCategoria, limpiarCreacionCategoria,
                 estadoPagos, reintentarPagos,
-                recordatorios, presupuesto, preferencias, usuarioDelAviso, avisoDePresupuesto, vencimientoDelAviso, consumirAviso,
+                recordatorios, presupuesto, preferencias, usuarioDelAviso, avisoDePresupuesto,
+                vencimientoDelAviso = vencimientoDelAviso,
+                cambiarTema = cambiarTema,
+                consumirAviso = consumirAviso,
             )
         }
     }
@@ -225,6 +232,7 @@ private fun NavegacionPrincipal(
     usuarioDelAviso: String?,
     avisoDePresupuesto: Boolean,
     vencimientoDelAviso: Int?,
+    cambiarTema: (TemaVisual) -> Unit,
     consumirAviso: () -> Unit,
 ) {
     val navegador = rememberNavController()
@@ -247,7 +255,7 @@ private fun NavegacionPrincipal(
     val rutaActual = entradaActual?.destination?.route ?: Seccion.Inicio.ruta
     val seccionActual = if (rutaActual == HISTORIAL_PAGOS) Seccion.Pagos
         else Seccion.entries.firstOrNull { it.ruta == rutaActual }
-    val fondoSuperior = if (seccionActual == Seccion.Inicio) AzulNoche else Color.White
+    val fondoSuperior = if (seccionActual == Seccion.Inicio) AzulNoche else Superficie
 
     // Los destinos salientes pueden seguir visibles durante la transición.
     fun abrir(origen: NavBackStackEntry?, ruta: String) {
@@ -289,7 +297,7 @@ private fun NavegacionPrincipal(
         }
     }
 
-    AjustarBarraDeEstado(fondoSuperior == Color.White)
+    AjustarBarraDeEstado(fondoSuperior, if (seccionActual == null) Fondo else Superficie)
 
     Column(Modifier.fillMaxSize().background(fondoSuperior)) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
@@ -311,9 +319,9 @@ private fun NavegacionPrincipal(
                         onClick = { abrir(entradaActual, destino) },
                         shape = CircleShape,
                         containerColor = VerdeMarca,
-                        contentColor = Color.White,
+                        contentColor = TextoSobreAcento,
                     ) {
-                        Icono("plus", Color.White, descripcion = if (destino == NUEVO_PAGO) "Nuevo pago pendiente" else "Nuevo movimiento")
+                        Icono("plus", TextoSobreAcento, descripcion = if (destino == NUEVO_PAGO) "Nuevo pago pendiente" else "Nuevo movimiento")
                     }
                 }
             },
@@ -499,6 +507,7 @@ private fun NavegacionPrincipal(
                         verRecordatorios = { abrir(origen, RECORDATORIOS) },
                         verConsejos = { abrir(origen, CONSEJOS_AHORRO) },
                         verDatosYPrivacidad = { abrir(origen, DATOS_Y_PRIVACIDAD) },
+                        cambiarTema = cambiarTema,
                     )
                 }
                 composable(DATOS_Y_PRIVACIDAD) { origen ->
@@ -633,7 +642,7 @@ private inline fun <reified VM : AndroidViewModel> viewModelDelDestino(entrada: 
 
 @Composable
 private fun BarraInferior(actual: Seccion, seleccionar: (Seccion) -> Unit) {
-    Surface(color = Color.White) {
+    Surface(color = Superficie) {
         Column(Modifier.navigationBarsPadding()) {
             HorizontalDivider(color = Borde)
             Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {

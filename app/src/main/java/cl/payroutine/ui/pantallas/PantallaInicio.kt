@@ -11,7 +11,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -39,16 +38,16 @@ internal fun PantallaBienvenida(comenzar: () -> Unit) {
             Spacer(Modifier.height(67.dp))
             Image(painterResource(R.drawable.logo_payroutine), "Monograma PR", Modifier.size(119.dp))
             Spacer(Modifier.height(6.dp))
-            Cifra("PayRoutine", Color.White, 32)
+            Cifra("PayRoutine", TextoSobreAcento, 32)
             Text("Organiza tu dinero, simplifica tu día", color = TextoSobreAzul, fontSize = 15.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height((alto * 0.115f).coerceIn(42.dp, 90.dp)))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 beneficios.forEach { beneficio ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(22.dp).background(VerdeMarca, CircleShape), contentAlignment = Alignment.Center) {
-                            Icono("check", Color.White, Modifier.padding(3.dp))
+                            Icono("check", TextoSobreAcento, Modifier.padding(3.dp))
                         }
-                        Text(beneficio, color = Color.White, fontSize = 14.sp)
+                        Text(beneficio, color = TextoSobreAcento, fontSize = 14.sp)
                     }
                 }
             }
@@ -84,7 +83,7 @@ internal fun PantallaInicio(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Hola, $apodo", color = Color.White, fontSize = 18.5.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("Hola, $apodo", color = TextoSobreAcento, fontSize = 18.5.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
                     if (datos != null) Etiqueta(mesEnPantalla(datos.fecha.hoy), TextoSobreAzul)
                 }
                 Box {
@@ -92,10 +91,10 @@ internal fun PantallaInicio(
                         verNotificaciones, circular = true)
                     if (avisosNoLeidos > 0) Box(
                         Modifier.align(Alignment.TopEnd).sizeIn(minWidth = 20.dp, minHeight = 20.dp)
-                            .background(RojoGasto, androidx.compose.foundation.shape.CircleShape)
+                            .background(RojoGasto, CircleShape)
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center,
-                    ) { Text(avisosNoLeidos.toString(), color = Color.White, fontSize = 11.sp) }
+                    ) { Text(avisosNoLeidos.toString(), color = TextoSobreAcento, fontSize = 11.sp) }
                 }
                 BotonIcono("settings", "Ajustes", verAjustes, circular = true, color = AzulNoche)
             }

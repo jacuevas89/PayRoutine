@@ -28,13 +28,14 @@ internal fun PrimerUso(
 ) {
     var mostrarFormulario by rememberSaveable { mutableStateOf(false) }
     val bienvenida = !estado.cargando && !estado.errorCarga && !mostrarFormulario
-    AjustarBarraDeEstado(!bienvenida)
+    val fondo = if (bienvenida) AzulNoche else Fondo
+    AjustarBarraDeEstado(fondo, fondo)
     BackHandler(enabled = mostrarFormulario) {
         if (!estado.guardando) mostrarFormulario = false
     }
 
     Scaffold(
-        containerColor = if (bienvenida) AzulNoche else Fondo,
+        containerColor = fondo,
         contentWindowInsets = if (bienvenida) {
             WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
         } else {
