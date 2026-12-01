@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -72,9 +73,19 @@ internal fun PantallaInicio(
     verAjustes: () -> Unit,
     verMovimiento: (Int) -> Unit,
 ) {
+    val fondo = Fondo
+    val degradadoCabecera = Brush.verticalGradient(
+        0f to fondo.copy(alpha = 0f),
+        0.22f to fondo.copy(alpha = 0.17f),
+        0.72f to fondo.copy(alpha = 0.70f),
+        0.82f to fondo.copy(alpha = 0.75f),
+    )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Column(
-            Modifier.fillMaxWidth().background(AzulNoche).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+            Modifier.fillMaxWidth()
+                .background(AzulNoche)
+                .background(degradadoCabecera)
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
