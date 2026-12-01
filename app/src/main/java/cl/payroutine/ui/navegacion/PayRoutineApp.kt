@@ -37,6 +37,7 @@ import androidx.navigation.compose.rememberNavController
 import cl.payroutine.datos.local.entidad.TipoMovimiento
 import cl.payroutine.datos.local.entidad.RecordatorioMovimiento
 import cl.payroutine.datos.local.entidad.Usuario
+import cl.payroutine.datos.local.PatronFondoInicio
 import cl.payroutine.datos.local.TemaVisual
 import cl.payroutine.datos.local.entidad.PreferenciasPresupuesto
 import cl.payroutine.datos.local.entidad.ConsejoAhorro
@@ -101,6 +102,7 @@ internal fun PayRoutineApp(
     avisoDePresupuesto: Boolean,
     vencimientoDelAviso: Int?,
     cambiarTema: (TemaVisual) -> Unit,
+    cambiarPatronFondo: (PatronFondoInicio) -> Unit,
     consumirAviso: () -> Unit,
 ) {
     val estado by perfil.estado.collectAsState()
@@ -130,6 +132,7 @@ internal fun PayRoutineApp(
         avisoDePresupuesto = avisoDePresupuesto,
         vencimientoDelAviso = vencimientoDelAviso,
         cambiarTema = cambiarTema,
+        cambiarPatronFondo = cambiarPatronFondo,
         consumirAviso = consumirAviso,
         registrar = perfil::registrar,
     )
@@ -157,6 +160,7 @@ internal fun NavegacionPayRoutine(
     avisoDePresupuesto: Boolean = false,
     vencimientoDelAviso: Int? = null,
     cambiarTema: (TemaVisual) -> Unit = {},
+    cambiarPatronFondo: (PatronFondoInicio) -> Unit = {},
     consumirAviso: () -> Unit = {},
     registrar: (String, String) -> Unit,
 ) {
@@ -203,6 +207,7 @@ internal fun NavegacionPayRoutine(
                 recordatorios, presupuesto, preferencias, usuarioDelAviso, avisoDePresupuesto,
                 vencimientoDelAviso = vencimientoDelAviso,
                 cambiarTema = cambiarTema,
+                cambiarPatronFondo = cambiarPatronFondo,
                 consumirAviso = consumirAviso,
             )
         }
@@ -233,6 +238,7 @@ private fun NavegacionPrincipal(
     avisoDePresupuesto: Boolean,
     vencimientoDelAviso: Int?,
     cambiarTema: (TemaVisual) -> Unit,
+    cambiarPatronFondo: (PatronFondoInicio) -> Unit,
     consumirAviso: () -> Unit,
 ) {
     val navegador = rememberNavController()
@@ -508,6 +514,7 @@ private fun NavegacionPrincipal(
                         verConsejos = { abrir(origen, CONSEJOS_AHORRO) },
                         verDatosYPrivacidad = { abrir(origen, DATOS_Y_PRIVACIDAD) },
                         cambiarTema = cambiarTema,
+                        cambiarPatronFondo = cambiarPatronFondo,
                     )
                 }
                 composable(DATOS_Y_PRIVACIDAD) { origen ->

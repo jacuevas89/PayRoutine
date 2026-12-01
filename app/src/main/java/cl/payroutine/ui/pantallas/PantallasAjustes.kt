@@ -1,11 +1,16 @@
 package cl.payroutine.ui.pantallas
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -16,11 +21,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import cl.payroutine.datos.local.PatronFondoInicio
 import cl.payroutine.datos.local.TemaVisual
 import cl.payroutine.ui.theme.*
 
@@ -35,9 +42,11 @@ internal fun PantallaAjustes(
     verConsejos: () -> Unit,
     verDatosYPrivacidad: () -> Unit,
     cambiarTema: (TemaVisual) -> Unit,
+    cambiarPatronFondo: (PatronFondoInicio) -> Unit,
 ) {
     var elegirTema by rememberSaveable { mutableStateOf(false) }
     val temaActual = TemaActual
+    val patronActual = LocalPatronFondoInicio.current
     Column(Modifier.fillMaxSize()) {
         Cabecera("Ajustes", volver)
         Cuerpo(Modifier.weight(1f), espacio = 10) {
@@ -69,26 +78,62 @@ internal fun PantallaAjustes(
             onDismissRequest = { elegirTema = false },
             title = { Text("Tema") },
             text = {
-                Column(Modifier.selectableGroup()) {
-                    TemaVisual.entries.forEach { tema ->
-                        val seleccionado = tema == temaActual
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .selectable(seleccionado, role = Role.RadioButton) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Column(Modifier.selectableGroup()) {
+                        TemaVisual.entries.forEach { tema ->
+                            OpcionDeApariencia(tema.name, tema == temaActual, alElegir = {
+                                elegirTema = false
+                                cambiarTema(tema)
+                            })
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Borde)
+                    Text("Patrón de Inicio", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    Column(Modifier.selectableGroup()) {
+                        PatronFondoInicio.entries.forEach { patron ->
+                            OpcionDeApariencia(
+                                patron.name,
+                                patron == patronActual,
+                                alElegir = {
                                     elegirTema = false
-                                    cambiarTema(tema)
-                                }.padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = seleccionado, onClick = null)
-                            Text(tema.name)
+                                    cambiarPatronFondo(patron)
+                                },
+                            ) {
+                                val forma = RoundedCornerShape(8.dp)
+                                Spacer(
+                                    Modifier.size(width = 68.dp, height = 38.dp)
+                                        .clip(forma)
+                                        .background(Fondo)
+                                        .border(1.dp, Borde, forma)
+                                        .patronDeInicio(patron, TintePatronInicio),
+                                )
+                            }
                         }
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { elegirTema = false }) { Text("Cancelar") } },
         )
+    }
+}
+
+@Composable
+private fun OpcionDeApariencia(
+    nombre: String,
+    seleccionada: Boolean,
+    alElegir: () -> Unit,
+    muestra: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .selectable(seleccionada, role = Role.RadioButton, onClick = alElegir)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = seleccionada, onClick = null)
+        Text(nombre, Modifier.weight(1f))
+        muestra?.invoke()
     }
 }
 

@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import cl.payroutine.datos.local.PatronFondoInicio
 import cl.payroutine.datos.local.PreferenciasTema
 import cl.payroutine.datos.local.TemaVisual
 import cl.payroutine.datos.local.entidad.Usuario
@@ -39,7 +40,8 @@ class TemaPantallaTest {
         try {
             compose.setContent {
                 val tema by preferencias.tema.collectAsState()
-                PayRoutineTheme(tema) {
+                val patron by preferencias.patronFondo.collectAsState()
+                PayRoutineTheme(tema, patron) {
                     val colores = listOf(AzulNoche, Fondo, MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.primary, NaranjaAlerta)
                     SideEffect { coloresMostrados = colores }
                     NavegacionPayRoutine(
@@ -47,6 +49,7 @@ class TemaPantallaTest {
                         inicio = null,
                         reintentarCarga = {},
                         cambiarTema = preferencias::seleccionar,
+                        cambiarPatronFondo = preferencias::seleccionarPatron,
                     ) { _, _ -> }
                 }
             }
@@ -68,11 +71,21 @@ class TemaPantallaTest {
 
             filaTema.performClick()
             compose.onNode(hasText("Oscuro") and enDialogo).assertIsSelected()
+            compose.onNode(hasText("Curvas") and enDialogo).performScrollTo().assertIsSelected()
+            compose.onNode(hasText("Figuras") and enDialogo).performScrollTo().performClick()
+            filaTema.performClick()
+            compose.onNode(hasText("Figuras") and enDialogo).performScrollTo().assertIsSelected()
+            compose.onNode(hasText("Puntos") and enDialogo).performScrollTo().performClick()
+            filaTema.performClick()
             compose.onNode(hasText("Claro") and enDialogo).performClick()
             filaTema.assertTextContains("Claro")
+            filaTema.performClick()
+            compose.onNode(hasText("Puntos") and enDialogo).performScrollTo().assertIsSelected()
             compose.runOnIdle {
                 assertEquals(Color(0xFF1B2A4A), coloresMostrados.first())
-                assertEquals(TemaVisual.Claro, PreferenciasTema(contexto, nombre).tema.value)
+                val reabiertas = PreferenciasTema(contexto, nombre)
+                assertEquals(TemaVisual.Claro, reabiertas.tema.value)
+                assertEquals(PatronFondoInicio.Puntos, reabiertas.patronFondo.value)
             }
         } finally {
             contexto.deleteSharedPreferences(nombre)

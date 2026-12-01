@@ -46,11 +46,13 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val tema by preferenciasTema.tema.collectAsState()
-            PayRoutineTheme(tema) {
+            val patronFondo by preferenciasTema.patronFondo.collectAsState()
+            PayRoutineTheme(tema, patronFondo) {
                 PayRoutineApp(
                     perfil, finanzas, categorias, recordatorios, presupuesto, usuarioDelAviso, avisoDePresupuesto,
                     vencimientoDelAviso = vencimientoDelAviso,
                     cambiarTema = preferenciasTema::seleccionar,
+                    cambiarPatronFondo = preferenciasTema::seleccionarPatron,
                 ) {
                     usuarioDelAviso = null
                     avisoDePresupuesto = false

@@ -80,7 +80,11 @@ internal fun PantallaInicio(
         0.72f to fondo.copy(alpha = 0.70f),
         0.82f to fondo.copy(alpha = 0.75f),
     )
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(
+        Modifier.fillMaxSize()
+            .patronDeInicio(LocalPatronFondoInicio.current, TintePatronInicio)
+            .verticalScroll(rememberScrollState()),
+    ) {
         Column(
             Modifier.fillMaxWidth()
                 .background(AzulNoche)

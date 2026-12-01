@@ -5,7 +5,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import cl.payroutine.datos.local.PatronFondoInicio
 import cl.payroutine.datos.local.TemaVisual
 
 private val ColoresClaros = lightColorScheme(
@@ -75,10 +77,19 @@ private val ColoresOscuros = with(PaletaOscura) {
     )
 }
 
+internal val LocalPatronFondoInicio = compositionLocalOf { PatronFondoInicio.predeterminado }
+
 @Composable
-internal fun PayRoutineTheme(tema: TemaVisual = TemaVisual.Claro, content: @Composable () -> Unit) {
+internal fun PayRoutineTheme(
+    tema: TemaVisual = TemaVisual.Claro,
+    patronFondoInicio: PatronFondoInicio = PatronFondoInicio.predeterminado,
+    content: @Composable () -> Unit,
+) {
     val oscuro = tema == TemaVisual.Oscuro
-    CompositionLocalProvider(LocalPaleta provides if (oscuro) PaletaOscura else PaletaClara) {
+    CompositionLocalProvider(
+        LocalPaleta provides if (oscuro) PaletaOscura else PaletaClara,
+        LocalPatronFondoInicio provides patronFondoInicio,
+    ) {
         MaterialTheme(
             colorScheme = if (oscuro) ColoresOscuros else ColoresClaros,
             typography = Typography,
