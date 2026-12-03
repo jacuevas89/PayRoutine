@@ -1,15 +1,34 @@
 package cl.payroutine.ui.pantallas
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import cl.payroutine.datos.local.PatronFondoInicio
+import cl.payroutine.datos.local.TemaVisual
 import cl.payroutine.ui.theme.*
 
 @Composable
@@ -22,14 +41,19 @@ internal fun PantallaAjustes(
     verRecordatorios: () -> Unit,
     verConsejos: () -> Unit,
     verDatosYPrivacidad: () -> Unit,
+    cambiarTema: (TemaVisual) -> Unit,
+    cambiarPatronFondo: (PatronFondoInicio) -> Unit,
 ) {
+    var elegirTema by rememberSaveable { mutableStateOf(false) }
+    val temaActual = TemaActual
+    val patronActual = LocalPatronFondoInicio.current
     Column(Modifier.fillMaxSize()) {
         Cabecera("Ajustes", volver)
         Cuerpo(Modifier.weight(1f), espacio = 10) {
             Tarjeta(Modifier.fillMaxWidth()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(56.dp).background(VerdeMarca, CircleShape), contentAlignment = Alignment.Center) {
-                        Cifra(apodo.take(1).uppercase(), Color.White, 24)
+                        Cifra(apodo.take(1).uppercase(), TextoSobreAcento, 24)
                     }
                     Column(Modifier.weight(1f)) {
                         Cifra(apodo, tamano = 17)
@@ -43,10 +67,73 @@ internal fun PantallaAjustes(
             FilaAjustes("Recordatorios", "bell", NaranjaAlerta, FondoAlerta, alPulsar = verRecordatorios)
             FilaAjustes("Consejos de ahorro", "bulb", AzulNoche, FondoSelector, alPulsar = verConsejos)
             FilaAjustes("Moneda", "coin", VerdeMarca, FondoMarca, "CLP $")
-            FilaAjustes("Tema", "moon", AzulNoche, FondoSelector, "Claro")
+            FilaAjustes("Tema", "moon", AzulNoche, FondoSelector, temaActual.name) { elegirTema = true }
             FilaAjustes("Datos y privacidad", "list", AzulNoche, FondoSelector, alPulsar = verDatosYPrivacidad)
             Etiqueta("PayRoutine · Versión 1.0 (prototipo)")
         }
+    }
+
+    if (elegirTema) {
+        AlertDialog(
+            onDismissRequest = { elegirTema = false },
+            title = { Text("Tema") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Column(Modifier.selectableGroup()) {
+                        TemaVisual.entries.forEach { tema ->
+                            OpcionDeApariencia(tema.name, tema == temaActual, alElegir = {
+                                elegirTema = false
+                                cambiarTema(tema)
+                            })
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Borde)
+                    Text("Patrón de Inicio", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                    Column(Modifier.selectableGroup()) {
+                        PatronFondoInicio.entries.forEach { patron ->
+                            OpcionDeApariencia(
+                                patron.name,
+                                patron == patronActual,
+                                alElegir = {
+                                    elegirTema = false
+                                    cambiarPatronFondo(patron)
+                                },
+                            ) {
+                                val forma = RoundedCornerShape(8.dp)
+                                Spacer(
+                                    Modifier.size(width = 68.dp, height = 38.dp)
+                                        .clip(forma)
+                                        .background(Fondo)
+                                        .border(1.dp, Borde, forma)
+                                        .patronDeInicio(patron, TintePatronInicio),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { elegirTema = false }) { Text("Cancelar") } },
+        )
+    }
+}
+
+@Composable
+private fun OpcionDeApariencia(
+    nombre: String,
+    seleccionada: Boolean,
+    alElegir: () -> Unit,
+    muestra: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .selectable(seleccionada, role = Role.RadioButton, onClick = alElegir)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = seleccionada, onClick = null)
+        Text(nombre, Modifier.weight(1f))
+        muestra?.invoke()
     }
 }
 

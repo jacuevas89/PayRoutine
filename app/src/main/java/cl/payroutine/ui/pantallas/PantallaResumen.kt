@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -68,9 +67,9 @@ internal fun PantallaResumen(datos: DatosInicio?) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Etiqueta("Saldo del mes", TextoSobreAzul)
-                        Cifra(montoEnPantalla(resumen.importes.saldo), Color.White)
+                        Cifra(montoEnPantalla(resumen.importes.saldo), TextoSobreAcento)
                     }
-                    Etiqueta("Ingresos − Gastos", Color.White)
+                    Etiqueta("Ingresos − Gastos", TextoSobreAcento)
                 }
             }
             DistribucionGastos(resumen.distribucion)
@@ -78,10 +77,9 @@ internal fun PantallaResumen(datos: DatosInicio?) {
     }
 }
 
-private val coloresDistribucion = listOf(AzulNoche, VerdeMarca, RojoGasto, NaranjaAlerta, TextoSecundario)
-
 @Composable
 private fun DistribucionGastos(gastos: List<GastoPorCategoria>) {
+    val coloresDistribucion = listOf(AzulNoche, VerdeMarca, RojoGasto, NaranjaAlerta, TextoSecundario)
     Tarjeta(Modifier.fillMaxWidth(), espacio = 9) {
         Destacado("Gastos por categoría")
         if (gastos.isEmpty()) {
