@@ -33,6 +33,7 @@ import cl.payroutine.ui.theme.FondoIngreso
 import cl.payroutine.ui.theme.FondoSelector
 import cl.payroutine.ui.theme.NaranjaAlerta
 import cl.payroutine.ui.theme.Texto
+import cl.payroutine.ui.theme.TextoSobreAcento
 import cl.payroutine.ui.theme.VerdeIngreso
 import cl.payroutine.viewmodel.EstadoPagos
 import cl.payroutine.viewmodel.FechaLocal
@@ -213,7 +214,7 @@ private fun DiaCalendario(
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Etiqueta(dia.dayOfMonth.toString(), if (seleccionado) Color.White else Texto)
+            Etiqueta(dia.dayOfMonth.toString(), if (seleccionado) TextoSobreAcento else Texto)
             Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (pendiente) MarcaCalendario(NaranjaAlerta)
                 if (pagado) MarcaCalendario(VerdeIngreso)
