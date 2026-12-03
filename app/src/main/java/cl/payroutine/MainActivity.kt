@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,6 +36,7 @@ class MainActivity : ComponentActivity() {
         val finanzas = ViewModelProvider(this)[FinanzasViewModel::class.java]
         val categorias = ViewModelProvider(this)[CategoriasViewModel::class.java]
         val presupuesto = ViewModelProvider(this)[PresupuestoViewModel::class.java]
+        val preferenciasTema = (application as PayRoutineApplication).preferenciasTema
         recordatorios = ViewModelProvider(this)[RecordatoriosViewModel::class.java]
         if (savedInstanceState == null) leerAviso(intent)
         else {
@@ -43,8 +45,15 @@ class MainActivity : ComponentActivity() {
             vencimientoDelAviso = savedInstanceState.getInt(EXTRA_VENCIMIENTO).takeIf { it > 0 }
         }
         setContent {
-            PayRoutineTheme {
-                PayRoutineApp(perfil, finanzas, categorias, recordatorios, presupuesto, usuarioDelAviso, avisoDePresupuesto, vencimientoDelAviso) {
+            val tema by preferenciasTema.tema.collectAsState()
+            val patronFondo by preferenciasTema.patronFondo.collectAsState()
+            PayRoutineTheme(tema, patronFondo) {
+                PayRoutineApp(
+                    perfil, finanzas, categorias, recordatorios, presupuesto, usuarioDelAviso, avisoDePresupuesto,
+                    vencimientoDelAviso = vencimientoDelAviso,
+                    cambiarTema = preferenciasTema::seleccionar,
+                    cambiarPatronFondo = preferenciasTema::seleccionarPatron,
+                ) {
                     usuarioDelAviso = null
                     avisoDePresupuesto = false
                     vencimientoDelAviso = null
