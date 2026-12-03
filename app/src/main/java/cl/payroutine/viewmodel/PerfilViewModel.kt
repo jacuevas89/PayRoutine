@@ -113,7 +113,9 @@ internal class PerfilViewModel(aplicacion: Application) : AndroidViewModel(aplic
         estadoInterno.update { it.copy(borrado = EstadoBorrado.Eliminando) }
         viewModelScope.launch {
             try {
-                getApplication<PayRoutineApplication>().recordatorios.eliminarDatosLocales()
+                val aplicacion = getApplication<PayRoutineApplication>()
+                aplicacion.recordatorios.eliminarDatosLocales()
+                aplicacion.preferenciasTema.restablecer()
                 estadoInterno.value = EstadoPerfil(cargando = false)
             } catch (error: SQLiteException) {
                 informarErrorBorrado(error)

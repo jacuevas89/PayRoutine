@@ -1,5 +1,7 @@
 package cl.payroutine.ui.pantallas
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import cl.payroutine.datos.local.entidad.Categoria
 import cl.payroutine.datos.local.entidad.TipoMovimiento
@@ -8,6 +10,8 @@ import cl.payroutine.ui.theme.*
 
 internal data class AparienciaCategoria(val icono: String, val color: Color, val fondo: Color)
 
+@Composable
+@ReadOnlyComposable
 internal fun aparienciaCategoria(categoria: Categoria): AparienciaCategoria {
     if (!categoria.esPredefinida) {
         return if (categoria.tipo == TipoMovimiento.Ingreso) AparienciaCategoria("coin", VerdeIngreso, FondoIngreso)

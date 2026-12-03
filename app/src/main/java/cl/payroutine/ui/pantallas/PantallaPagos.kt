@@ -99,7 +99,7 @@ internal fun PantallaPagos(
                             .sumOf { it.pago.monto.toBigDecimal() }
                         Tarjeta(Modifier.fillMaxWidth(), color = AzulNoche) {
                             Etiqueta("Por pagar hasta fin de mes", TextoSobreAzul)
-                            Cifra(montoEnPantalla(total), Color.White)
+                            Cifra(montoEnPantalla(total), TextoSobreAcento)
                         }
                     }
                     if (seleccionando || estado.pendientes.any { it.nombreCategoria != null }) {
@@ -148,7 +148,7 @@ internal fun PantallaPagos(
                             }
                             Tarjeta(
                                 conSeleccion,
-                                color = if (seleccionando && marcado) FondoMarca else Color.White,
+                                color = if (seleccionando && marcado) FondoMarca else Superficie,
                                 relleno = 13,
                                 espacio = 10,
                                 alPulsar = if (seleccionando) null else ({ verPago(pago.id) }),
@@ -176,7 +176,7 @@ internal fun PantallaPagos(
                                                 .border(1.5.dp, bordeIndicador, CircleShape),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            if (marcado) Icono("check", Color.White, Modifier.size(14.dp))
+                                            if (marcado) Icono("check", TextoSobreAcento, Modifier.size(14.dp))
                                         }
                                     } else if (puedePagarse) {
                                         OutlinedButton(
@@ -271,8 +271,8 @@ internal fun PantallaDetallePago(
                     val vencimiento = fila.diaVencimiento(fecha)
                     Tarjeta(Modifier.fillMaxWidth(), AzulNoche) {
                         Etiqueta(if (pago.esCuota) pago.etiquetaCuota() else "Pago único", TextoSobreAzul)
-                        Destacado(pago.descripcion, Color.White)
-                        Cifra(montoEnPantalla(pago.monto), Color.White)
+                        Destacado(pago.descripcion, TextoSobreAcento)
+                        Cifra(montoEnPantalla(pago.monto), TextoSobreAcento)
                     }
                     Tarjeta(Modifier.fillMaxWidth()) {
                         Etiqueta("Fecha de vencimiento")
@@ -309,8 +309,8 @@ private fun DetalleDeuda(
         ) {
             item {
                 Tarjeta(Modifier.fillMaxWidth(), AzulNoche) {
-                    Destacado(fila.nombreObligacion ?: fila.pago.descripcion, Color.White)
-                    Cifra(montoEnPantalla(abonado + saldo), Color.White)
+                    Destacado(fila.nombreObligacion ?: fila.pago.descripcion, TextoSobreAcento)
+                    Cifra(montoEnPantalla(abonado + saldo), TextoSobreAcento)
                     Etiqueta("${pagadas.size} de ${cuotas.size} cuotas pagadas", TextoSobreAzul)
                     Progreso(pagadas.size * 100 / cuotas.size, VerdeMarca)
                     Etiqueta(fila.nombreCategoria ?: "Sin categoría", TextoSobreAzul)

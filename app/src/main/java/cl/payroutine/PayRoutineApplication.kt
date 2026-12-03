@@ -4,6 +4,7 @@ import android.app.Application
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import cl.payroutine.datos.local.BaseDatosPayRoutine
+import cl.payroutine.datos.local.PreferenciasTema
 import cl.payroutine.datos.repositorio.RepositorioFinanzas
 import cl.payroutine.recordatorios.RecordatoriosMovimientos
 import kotlinx.coroutines.CoroutineScope
@@ -17,6 +18,7 @@ class PayRoutineApplication : Application() {
         RepositorioFinanzas(BaseDatosPayRoutine.crear(this))
     }
     internal val recordatorios by lazy { RecordatoriosMovimientos(this, repositorio) }
+    internal val preferenciasTema by lazy { PreferenciasTema(this) }
 
     override fun onCreate() {
         super.onCreate()
