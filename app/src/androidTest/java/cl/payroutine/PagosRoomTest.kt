@@ -243,7 +243,7 @@ class PagosRoomTest {
                 val pendiente = repositorio.observarPagosPendientes().first().single()
                 assertEquals("Pendiente anterior", pendiente.pago.descripcion)
                 assertNull(pendiente.nombreCategoria)
-                assertEquals(10, base.openHelper.readableDatabase.version)
+                assertEquals(11, base.openHelper.readableDatabase.version)
             } finally {
                 base.close()
             }
@@ -273,7 +273,7 @@ class PagosRoomTest {
             try {
                 val repositorio = RepositorioFinanzas(base)
                 val cuotas = repositorio.observarPagosConCategoria().first()
-                assertEquals(10, base.openHelper.readableDatabase.version)
+                assertEquals(11, base.openHelper.readableDatabase.version)
                 assertEquals(listOf(8, 8), cuotas.map { it.pago.obligacionId })
                 assertEquals(listOf(true, false), cuotas.map { it.pago.pagado })
                 assertEquals("Computación", cuotas.first().nombreObligacion)
@@ -301,7 +301,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(10, base.openHelper.readableDatabase.version)
+                assertEquals(11, base.openHelper.readableDatabase.version)
                 assertEquals("recordatorio", repositorio.obtenerRecordatorio()?.programacionId)
                 assertTrue(repositorio.existePresupuesto(YearMonth.of(2026, 11)))
                 val pago = repositorio.observarPagos().first().single()
@@ -329,7 +329,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(10, base.openHelper.readableDatabase.version)
+                assertEquals(11, base.openHelper.readableDatabase.version)
                 val anterior = repositorio.observarPagos().first().first()
                 assertTrue(anterior.pagado)
                 assertNull(anterior.movimientoId)
@@ -359,7 +359,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(10, base.openHelper.readableDatabase.version)
+                assertEquals(11, base.openHelper.readableDatabase.version)
                 assertEquals(17, repositorio.observarPagos().first().single().movimientoId)
                 assertEquals(7, repositorio.observarMovimientosConCategoria().first().single().pagoId)
                 assertTrue(repositorio.observarConfiguracionesAvisosPago("perfil-v8").first().isEmpty())

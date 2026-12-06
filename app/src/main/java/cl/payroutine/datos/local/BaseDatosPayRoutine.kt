@@ -40,13 +40,14 @@ import cl.payroutine.datos.local.entidad.Usuario
         PresupuestoMensual::class, PreferenciasPresupuesto::class, ObligacionPago::class,
         ConfiguracionAvisoPago::class, RecordatorioPago::class, ConsejoAhorro::class, AvisoEmitido::class,
     ],
-    version = 10,
+    version = 11,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = MigracionCategoriasPredefinidas::class),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 8, to = 9),
+        AutoMigration(from = 10, to = 11),
     ],
 )
 @TypeConverters(ConvertidoresRoom::class)

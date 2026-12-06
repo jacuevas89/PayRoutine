@@ -33,6 +33,8 @@ import cl.payroutine.ui.theme.RojoGasto
 import cl.payroutine.ui.theme.TextoSecundario
 import cl.payroutine.viewmodel.EstadoCategorias
 import cl.payroutine.viewmodel.EstadoRegistroPago
+import cl.payroutine.viewmodel.RecordatoriosViewModel
+import cl.payroutine.recordatorios.CANAL_PAGOS
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -45,6 +47,7 @@ internal fun PantallaNuevoPago(
     estadoRegistro: EstadoRegistroPago,
     guardar: (NuevoPagoUnico) -> Unit,
     guardarDeuda: (NuevaDeudaEnCuotas) -> Unit,
+    recordatorios: RecordatoriosViewModel? = null,
     volver: () -> Unit,
 ) {
     var nombre by rememberSaveable { mutableStateOf("") }
@@ -65,6 +68,7 @@ internal fun PantallaNuevoPago(
     var pagoPorGuardar by rememberSaveable { mutableStateOf<NuevoPagoUnico?>(null) }
     var deudaPorGuardar by rememberSaveable { mutableStateOf<NuevaDeudaEnCuotas?>(null) }
     var mostrarEditorAviso by rememberSaveable { mutableStateOf(false) }
+    var mostrarPermisos by rememberSaveable { mutableStateOf(false) }
     val categorias = estadoCategorias.categorias.map { it.categoria }.filter { it.tipo == TipoMovimiento.Gasto }
     val categoria = categorias.firstOrNull { it.id == categoriaId }
     val fecha = fechaDia?.let(LocalDate::ofEpochDay)
@@ -89,18 +93,27 @@ internal fun PantallaNuevoPago(
     }
 
     fun completarPago(opciones: OpcionesAvisoPago?) {
+        if (opciones != null && recordatorios?.permiteConfigurar(CANAL_PAGOS) == false) {
+            mostrarPermisos = true
+            return
+        }
         pagoPorGuardar?.let { guardar(it.copy(recordatorio = opciones)) }
         deudaPorGuardar?.let { guardarDeuda(it.copy(recordatorio = opciones)) }
         cerrarAviso()
     }
 
     if (pagoPorGuardar != null || deudaPorGuardar != null) {
-        if (mostrarEditorAviso) EditorAvisoPago(OpcionesAvisoPago(), ::cerrarAviso, ::completarPago)
+        if (mostrarPermisos && recordatorios != null) {
+            DialogoPermisosRecordatorios(recordatorios, CANAL_PAGOS) { mostrarPermisos = false }
+        } else if (mostrarEditorAviso) EditorAvisoPago(OpcionesAvisoPago(), ::cerrarAviso, ::completarPago)
         else AlertDialog(
             onDismissRequest = ::cerrarAviso,
             title = { Text("¿Quieres configurar un recordatorio?") },
             text = { Text("Puedes elegir la hora, la anticipación y la frecuencia para este pago.") },
-            confirmButton = { TextButton(onClick = { mostrarEditorAviso = true }) { Text("Configurar ahora") } },
+            confirmButton = { TextButton(onClick = {
+                if (recordatorios?.permiteConfigurar(CANAL_PAGOS) == false) mostrarPermisos = true
+                else mostrarEditorAviso = true
+            }) { Text("Configurar ahora") } },
             dismissButton = { TextButton(onClick = { completarPago(null) }) { Text("Sin recordatorio") } },
         )
     }

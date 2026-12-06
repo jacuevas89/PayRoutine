@@ -1,12 +1,24 @@
 package cl.payroutine.ui.pantallas
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import cl.payroutine.datos.local.entidad.ConsejoAhorro
+import cl.payroutine.datos.local.EstadoConsejoInicio
+import cl.payroutine.datos.local.franjaConsejo
+import java.time.ZonedDateTime
+import kotlinx.coroutines.delay
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -72,6 +84,12 @@ internal fun PantallaInicio(
     avisosNoLeidos: Int,
     verAjustes: () -> Unit,
     verMovimiento: (Int) -> Unit,
+    consejos: List<ConsejoAhorro> = emptyList(),
+    tarjetaConsejo: EstadoConsejoInicio = EstadoConsejoInicio(),
+    descartarConsejo: (String) -> Unit = {},
+    verConsejos: () -> Unit = {},
+    editarMovimiento: ((Int) -> Unit)? = null,
+    eliminarMovimiento: ((Int) -> Unit)? = null,
 ) {
     val fondo = Fondo
     val degradadoCabecera = Brush.verticalGradient(
@@ -113,6 +131,9 @@ internal fun PantallaInicio(
                 }
                 BotonIcono("settings", "Ajustes", verAjustes, circular = true, color = AzulNoche)
             }
+            if (consejos.isNotEmpty() && !tarjetaConsejo.oculto) {
+                ConsejoDelDia(consejos, tarjetaConsejo, verConsejos, descartarConsejo)
+            }
             Tarjeta(Modifier.fillMaxWidth(), espacio = 10) {
                 Etiqueta("Saldo del mes")
                 Cifra(datos?.let { montoEnPantalla(it.saldo) } ?: "—", tamano = 34)
@@ -153,10 +174,54 @@ internal fun PantallaInicio(
                 datos == null -> Etiqueta("Cargando movimientos…")
                 datos.recientes.isEmpty() -> Etiqueta("Todavía no tienes movimientos registrados.")
                 else -> datos.recientes.forEach { fila ->
-                    TarjetaMovimiento(fila, datos.fecha.zona) { verMovimiento(fila.movimiento.id) }
+                    TarjetaMovimiento(fila, datos.fecha.zona, editarMovimiento, eliminarMovimiento) {
+                        verMovimiento(fila.movimiento.id)
+                    }
                 }
             }
             Spacer(Modifier.height(56.dp))
+        }
+    }
+}
+
+internal fun consejoDeLaFranja(
+    consejos: List<ConsejoAhorro>,
+    ahora: ZonedDateTime,
+    estado: EstadoConsejoInicio = EstadoConsejoInicio(),
+): ConsejoAhorro? {
+    if (consejos.isEmpty()) return null
+    val franja = franjaConsejo(ahora)
+    val indice = Math.floorMod(franja, consejos.size.toLong()).toInt()
+    val actual = consejos[indice]
+    if (estado.franjaReapertura != franja || estado.descartado != actual.id || consejos.size == 1) return actual
+    val salto = if (consejos.size > 2) 2 else 1
+    return consejos[(indice + salto) % consejos.size]
+}
+
+@Composable
+private fun ConsejoDelDia(
+    consejos: List<ConsejoAhorro>,
+    estado: EstadoConsejoInicio,
+    abrir: () -> Unit,
+    descartar: (String) -> Unit,
+) {
+    val ahora by produceState(ZonedDateTime.now()) {
+        while (true) {
+            val ahora = ZonedDateTime.now()
+            value = ahora
+            delay((60 - ahora.second) * 1_000L - ahora.nano / 1_000_000)
+        }
+    }
+    consejoDeLaFranja(consejos, ahora, estado)?.let {
+        Tarjeta(Modifier.fillMaxWidth(), espacio = 4, alPulsar = abrir) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Etiqueta("Consejo de ahorro", modifier = Modifier.weight(1f))
+                IconButton(onClick = { descartar(it.id) }) {
+                    Icon(Icons.Default.Close, contentDescription = "Cerrar consejo", tint = TextoSecundario)
+                }
+            }
+            Destacado(it.titulo)
+            Etiqueta(it.detalle)
         }
     }
 }

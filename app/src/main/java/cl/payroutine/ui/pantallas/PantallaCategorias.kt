@@ -45,7 +45,11 @@ internal fun PantallaCategorias(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().deslizarHorizontal(
+        avanzar = if (!ingreso) { { ingreso = true } } else null,
+        regresar = if (ingreso) { { ingreso = false } } else null,
+        protegerBordes = true,
+    )) {
         Cabecera(
             titulo = "Categorías",
             volver = volver,
