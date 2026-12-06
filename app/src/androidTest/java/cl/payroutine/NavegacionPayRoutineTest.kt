@@ -2,6 +2,7 @@ package cl.payroutine
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -33,6 +34,43 @@ import org.junit.runner.RunWith
 class NavegacionPayRoutineTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun gestoDeTarjetaTienePrioridadYEliminarRequiereConfirmacion() {
+        iniciarConPerfil()
+        ver("Hola, Mari")
+        deslizar("Hola, Mari", avanzar = true)
+        ver("Elegir mes y año")
+        compose.onNode(hasText("Alimentación ·", substring = true) and hasClickAction()).performTouchInput {
+            swipe(Offset(width * 0.8f, center.y), Offset(width * 0.15f, center.y))
+        }
+        ver("Eliminar")
+        compose.onNodeWithText("Presupuesto mensual").assertDoesNotExist()
+        tocar("Eliminar")
+        ver("¿Eliminar movimiento?")
+        tocar("Cancelar")
+        ver("Compra de prueba")
+    }
+
+    @Test
+    fun gestosDePagosPrefierenPestanasInternasAntesQueElDestinoPrincipal() {
+        iniciarConPerfil()
+        tocar("Pagos")
+        ver("Pagos pendientes")
+        deslizar("Pagos pendientes", avanzar = true)
+        ver("Historial de pagos")
+        compose.onNodeWithText("Resumen mensual").assertDoesNotExist()
+        deslizar("Historial de pagos", avanzar = false)
+        ver("Pagos pendientes")
+    }
+
+    private fun deslizar(texto: String, avanzar: Boolean) {
+        compose.onNodeWithText(texto).performTouchInput {
+            val izquierda = Offset(width * 0.08f, center.y)
+            val derecha = Offset(width * 0.92f, center.y)
+            if (avanzar) swipe(derecha, izquierda) else swipe(izquierda, derecha)
+        }
+    }
 
     @Test
     fun movimientosPaginarRepiteMesYRetrocedeSiSeEliminaLaUltimaFila() {
@@ -209,8 +247,9 @@ class NavegacionPayRoutineTest {
         }
         compose.onNodeWithContentDescription("Ajustes").performClick()
         tocar("Datos y privacidad")
-        compose.onNodeWithText("Exportar datos").assertIsNotEnabled().assertHasNoClickAction()
-        ver("Pendiente de definición")
+        tocar("Exportar datos")
+        ver("Esta funcionalidad aún no está disponible. Será incorporada en una próxima actualización de PayRoutine.")
+        tocar("Entendido")
         tocar("Información de privacidad")
         ver("Qué datos se guardan")
         volver()
@@ -272,7 +311,10 @@ class NavegacionPayRoutineTest {
         ver("Ingresos")
         volver()
         tocar("Recordatorios")
+        tocar("Recordatorio de ingresos y gastos")
         ver("Activar recordatorios")
+        atrasAndroid()
+        ver("Recordatorio mensual de presupuesto")
         atrasAndroid()
         tocar("Consejos de ahorro")
         ver("Anota tus gastos hormiga")

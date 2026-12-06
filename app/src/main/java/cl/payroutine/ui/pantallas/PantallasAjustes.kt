@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +45,8 @@ internal fun PantallaAjustes(
     verDatosYPrivacidad: () -> Unit,
     cambiarTema: (TemaVisual) -> Unit,
     cambiarPatronFondo: (PatronFondoInicio) -> Unit,
+    mostrarConsejos: Boolean,
+    cambiarVisibilidadConsejos: (Boolean) -> Unit,
 ) {
     var elegirTema by rememberSaveable { mutableStateOf(false) }
     val temaActual = TemaActual
@@ -66,7 +70,14 @@ internal fun PantallaAjustes(
             FilaAjustes("Categorías", "tag", VerdeMarca, FondoMarca, alPulsar = verCategorias)
             FilaAjustes("Recordatorios", "bell", NaranjaAlerta, FondoAlerta, alPulsar = verRecordatorios)
             FilaAjustes("Consejos de ahorro", "bulb", AzulNoche, FondoSelector, alPulsar = verConsejos)
-            FilaAjustes("Moneda", "coin", VerdeMarca, FondoMarca, "CLP $")
+            Tarjeta(Modifier.fillMaxWidth(), relleno = 12) {
+                Row(Modifier.fillMaxWidth().toggleable(mostrarConsejos, role = Role.Switch,
+                    onValueChange = cambiarVisibilidadConsejos), verticalAlignment = Alignment.CenterVertically) {
+                    Destacado("Mostrar consejos en Inicio", modifier = Modifier.weight(1f))
+                    Switch(checked = mostrarConsejos, onCheckedChange = null)
+                }
+            }
+            FilaAjustes("Moneda", "coin", VerdeMarca, FondoMarca, "Peso chileno (CLP)")
             FilaAjustes("Tema", "moon", AzulNoche, FondoSelector, temaActual.name) { elegirTema = true }
             FilaAjustes("Datos y privacidad", "list", AzulNoche, FondoSelector, alPulsar = verDatosYPrivacidad)
             Etiqueta("PayRoutine · Versión 1.0 (prototipo)")
@@ -161,7 +172,7 @@ internal fun FilaAjustes(
                 if (!habilitada && detalle != null) Etiqueta(detalle)
             }
             if (habilitada && detalle != null) Etiqueta(detalle)
-            if (habilitada) Icono("next", TextoSecundario, Modifier.size(16.dp))
+            if (habilitada && alPulsar != null) Icono("next", TextoSecundario, Modifier.size(16.dp))
         }
     }
 }

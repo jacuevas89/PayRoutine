@@ -29,6 +29,7 @@ data class RecordatorioMovimiento(
     val recurrencia: RecurrenciaRecordatorio = RecurrenciaRecordatorio.Diaria,
     val programacionId: String = "",
     val ultimoAviso: Long? = null,
+    val diaProgramado: Long? = null,
 ) {
     val hora: LocalTime get() = LocalTime.of(minutoDelDia / 60, minutoDelDia % 60)
 

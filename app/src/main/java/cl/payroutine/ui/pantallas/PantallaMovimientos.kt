@@ -36,6 +36,8 @@ import java.time.ZoneOffset
 internal fun PantallaMovimientos(
     datos: DatosInicio?,
     estadoCategorias: EstadoCategorias,
+    editarMovimiento: ((Int) -> Unit)? = null,
+    eliminarMovimiento: ((Int) -> Unit)? = null,
     verMovimiento: (Int) -> Unit,
 ) {
     var tipo by rememberSaveable { mutableStateOf<TipoMovimiento?>(null) }
@@ -43,6 +45,7 @@ internal fun PantallaMovimientos(
     var desdeMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var hastaMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var mostrarCalendario by rememberSaveable { mutableStateOf(false) }
+    var mostrarMes by rememberSaveable { mutableStateOf(false) }
     var mostrarCategorias by remember { mutableStateOf(false) }
     val categorias = remember(estadoCategorias.categorias, tipo) {
         estadoCategorias.categorias.map { it.categoria }.filter { tipo == null || it.tipo == tipo }
@@ -129,6 +132,7 @@ internal fun PantallaMovimientos(
                             rol = Role.Button,
                         ) { mostrarCalendario = true }
                     }
+                    TextButton(onClick = { mostrarMes = true }) { Text("Elegir mes y año") }
                     if (tipo != null || categoriaId != null || desdeMillis != null) {
                         TextButton(onClick = {
                             tipo = null
@@ -146,7 +150,9 @@ internal fun PantallaMovimientos(
                 else -> grupos.forEach { (mes, movimientos) ->
                     item(key = mes.toString()) { Destacado(mesEnPantalla(mes.atDay(1))) }
                     items(movimientos, key = { it.movimiento.id }) { fila ->
-                        TarjetaMovimiento(fila, datos.fecha.zona) { verMovimiento(fila.movimiento.id) }
+                        TarjetaMovimiento(fila, datos.fecha.zona, editarMovimiento, eliminarMovimiento) {
+                            verMovimiento(fila.movimiento.id)
+                        }
                     }
                 }
             }
@@ -161,6 +167,14 @@ internal fun PantallaMovimientos(
         }
     }
 
+    if (mostrarMes) {
+        val mes = YearMonth.from(filtro.desde ?: datos?.fecha?.hoy ?: LocalDate.now())
+        SelectorPeriodo(mes, cerrar = { mostrarMes = false }) {
+            desdeMillis = it.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+            hastaMillis = it.atEndOfMonth().atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+            mostrarMes = false
+        }
+    }
     if (mostrarCalendario) {
         SelectorRangoMovimientos(desdeMillis, hastaMillis, cerrar = { mostrarCalendario = false }) { desde, hasta ->
             desdeMillis = desde
@@ -207,10 +221,22 @@ private fun diaDelCalendario(utcMillis: Long): LocalDate =
     Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate()
 
 @Composable
-internal fun TarjetaMovimiento(fila: MovimientoConCategoria, zona: ZoneId, alPulsar: () -> Unit) {
+internal fun TarjetaMovimiento(
+    fila: MovimientoConCategoria,
+    zona: ZoneId,
+    editar: ((Int) -> Unit)? = null,
+    eliminar: ((Int) -> Unit)? = null,
+    alPulsar: () -> Unit,
+) {
     val ingreso = fila.esIngreso()
     val color = if (ingreso) VerdeIngreso else RojoGasto
     val fondo = if (ingreso) FondoIngreso else FondoGasto
-    FilaTarjeta(fila.titulo(), "${fila.categoria} · ${fila.fechaEnPantalla(zona)}", fila.montoConSigno(),
-        if (ingreso) "down" else "up", color, fondo, color, alPulsar)
+    val id = fila.movimiento.id
+    TarjetaConAcciones(
+        editar = editar?.let { { it(id) } },
+        eliminar = eliminar?.takeIf { fila.pagoId == null }?.let { { it(id) } },
+    ) {
+        FilaTarjeta(fila.titulo(), "${fila.categoria} · ${fila.fechaEnPantalla(zona)}", fila.montoConSigno(),
+            if (ingreso) "down" else "up", color, fondo, color, alPulsar)
+    }
 }

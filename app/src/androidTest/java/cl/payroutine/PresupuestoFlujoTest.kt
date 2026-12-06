@@ -32,7 +32,7 @@ class PresupuestoFlujoTest {
         val hoy = LocalDate.now()
         val mes = YearMonth.from(hoy)
         val anterior = mes.minusMonths(1)
-        val (idGasto, categoriaPresupuestada) = runBlocking {
+        val (idGasto, categoriaPresupuestada, nombreCategoria) = runBlocking {
             app.recordatorios.eliminarDatosLocales()
             repo.registrarUsuario("Perfil de prueba", "Prueba")
             val usuario = requireNotNull(repo.observarUsuario().first())
@@ -54,7 +54,7 @@ class PresupuestoFlujoTest {
             repo.pagarVencimientos(listOf(pago), hoy, "")
             repo.pagarVencimientos(cuotas, hoy, "")
             repo.pagarVencimientos(cuotas, hoy, "")
-            gasto.toInt() to conLimite
+            Triple(gasto.toInt(), conLimite, categorias.first().nombre)
         }
         try {
             esperar("Hola, Prueba")
@@ -72,7 +72,11 @@ class PresupuestoFlujoTest {
                 repo.registrarMovimiento(NuevoMovimiento("Gasto presupuestado", TipoMovimiento.Gasto, 1000, hoy, categoriaPresupuestada))
             }
             esperar("${porcentajeEnPantalla(1.25)} usado")
-            tocarEnCuerpo("Ver exceso")
+            compose.onAllNodesWithText("Ver detalle").onFirst().performScrollTo().performClick()
+            esperar("Sin presupuesto")
+            esperar("Gasto fuera del límite")
+            compose.onNodeWithContentDescription("Volver").performClick()
+            compose.onNodeWithContentDescription("Ver detalle de $nombreCategoria").performScrollTo().performClick()
             esperar("Superaste tu presupuesto")
             esperar("Cuenta de agua")
             esperar("Crédito · Cuota 2")
@@ -88,7 +92,7 @@ class PresupuestoFlujoTest {
             compose.onNodeWithText(nombreMesEnPantalla(anterior.month)).performScrollTo().performClick()
             compose.onNodeWithText("Aplicar").performClick()
             esperar("${porcentajeEnPantalla(1.5)} usado")
-            tocarEnCuerpo("Ver exceso")
+            tocarEnCuerpo("Ver detalle")
             esperar("Gasto anterior")
             tocarEnCuerpo("Ajustar presupuesto")
             compose.onNode(hasText("Límite mensual") and hasSetTextAction()).performTextReplacement("1500")
@@ -111,20 +115,25 @@ class PresupuestoFlujoTest {
             compose.onAllNodes(hasSetTextAction())[0].performTextInput("Perfil de prueba")
             compose.onAllNodes(hasSetTextAction())[1].performTextInput("Prueba")
             tocarEnCuerpo("Guardar y continuar")
+            esperar("Notificaciones y recordatorios")
+            val avanzar = compose.onAllNodesWithText("Ahora no").fetchSemanticsNodes().isNotEmpty()
+            tocarEnCuerpo(if (avanzar) "Ahora no" else "Continuar")
             esperar("Configura tu presupuesto")
             tocarEnCuerpo("Continuar sin presupuesto")
             esperar("Definir un presupuesto te ayudará a ordenar tus finanzas. Puedes configurarlo después desde Presupuesto")
             compose.onNodeWithText("Definir presupuesto").performClick()
             tocarEnCuerpo("Presupuesto general")
-            compose.onNode(hasText("Límite mensual") and hasSetTextAction()).performTextInput("50000")
+            val limiteMensual = compose.onNode(hasText("Límite mensual") and hasSetTextAction())
+            limiteMensual.performTextInput("1000000")
             tocarEnCuerpo("Guardar presupuesto")
             esperar("Hola, Prueba")
 
             compose.onNodeWithText("Presupuesto").performClick()
             esperar("Presupuesto general")
-            compose.onNodeWithText("Editar").performClick()
             tocarEnCuerpo("Por categorías")
             compose.onNodeWithText("Distribuye el límite", substring = true).assertExists()
+            tocarEnCuerpo("General")
+            limiteMensual.assertTextContains("1000000")
             tocarEnCuerpo("Cancelar")
             esperar("Presupuesto general")
 
@@ -141,7 +150,7 @@ class PresupuestoFlujoTest {
             esperar("Sin presupuesto")
             tocarEnCuerpo("Copiar mes anterior")
             esperar("Revisa los límites del mes anterior antes de guardar.")
-            compose.onNode(hasText("Límite mensual") and hasSetTextAction()).performTextReplacement("60000")
+            limiteMensual.assertTextContains("1000000").performTextReplacement("60000")
             tocarEnCuerpo("Guardar presupuesto")
             esperar("Presupuesto general")
             runBlocking {

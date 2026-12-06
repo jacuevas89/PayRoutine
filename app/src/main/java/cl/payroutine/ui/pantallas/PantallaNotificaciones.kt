@@ -70,7 +70,9 @@ internal fun PantallaNotificaciones(
                     }
                     Etiqueta(aviso.mensaje)
                     Etiqueta(Instant.ofEpochMilli(aviso.fecha).atZone(ZoneId.systemDefault()).format(formatoAviso))
-                    if (!aviso.mostradoEnAndroid) Etiqueta("No se pudo mostrar en Android", RojoGasto)
+                    Etiqueta(if (aviso.mostradoEnAndroid) "Publicada en Android"
+                    else "No publicada: ${aviso.motivoNoPublicado ?: "sin confirmación de Android"}",
+                        if (aviso.mostradoEnAndroid) cl.payroutine.ui.theme.TextoSecundario else RojoGasto)
                     Enlace("Borrar aviso") { eliminar(aviso.id) }
                 }
             }
