@@ -175,7 +175,7 @@ class RegistroMovimientosRoomTest {
                 assertEquals(31, repositorio.observarPresupuestos().first().single().id)
                 assertEquals(7, repositorio.observarPagos().first().single().id)
                 assertEquals("perfil-anterior", repositorio.observarUsuario().first()?.id)
-                assertEquals(10, base.openHelper.readableDatabase.version)
+                assertEquals(11, base.openHelper.readableDatabase.version)
                 assertNull(repositorio.obtenerRecordatorio())
             } finally {
                 base.close()

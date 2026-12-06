@@ -72,7 +72,8 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
             usuarioDao.registrarSiFalta(nombreCompleto.trim(), apodo.trim())
             if (nuevoUsuario) {
                 mensualDao.guardarPreferencias(
-                    PreferenciasPresupuesto(requireNotNull(usuarioDao.idActual()), configuracionPendiente = true),
+                    PreferenciasPresupuesto(requireNotNull(usuarioDao.idActual()), configuracionPendiente = true,
+                        configurarNotificaciones = true),
                 )
             }
         }
@@ -139,13 +140,14 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
         ahora: ZonedDateTime,
         entregar: Boolean,
         conservarHoraTranscurrida: Boolean,
-        publicarEnAndroid: Boolean = true,
+        recuperar: Boolean = false,
     ): PlanAvisosPago = baseDatos.withTransaction {
         val usuarioId = usuarioDao.idActual() ?: return@withTransaction PlanAvisosPago()
         val hoy = ahora.toLocalDate()
         val entregarAhora = mutableListOf<PagoPendiente>()
         var siguiente: ZonedDateTime? = null
         val filas = avisoPagoDao.pendientesSeleccionados()
+        val recuperados = mutableMapOf<String, PagoPendiente>()
         for ((pago, guardado, configuracion) in filas) {
             val opciones = configuracion.opciones
             val local = pago.fechaVencimiento.toInstant().atZone(ahora.zone).toLocalDate()
@@ -155,12 +157,17 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
             } else guardado
             val diaProgramado = anterior.diaProgramado
             val listo = anterior.diaVencimientoProgramado == local.toEpochDay() &&
-                diaProgramado != null && diaProgramado in (hoy.toEpochDay() - 1)..hoy.toEpochDay() &&
+                diaProgramado != null && diaProgramado <= hoy.toEpochDay() &&
                 anterior.ultimoAviso != hoy.toEpochDay() &&
                 !ahora.isBefore(opciones.aLaHora(LocalDate.ofEpochDay(diaProgramado), ahora))
-            val actualizado = if (listo && entregar) {
-                entregarAhora.add(pago)
-                anterior.copy(diaProgramado = null, ultimoAviso = if (publicarEnAndroid) hoy.toEpochDay() else anterior.ultimoAviso)
+            val actualizado = if (listo && (entregar || recuperar)) {
+                if (recuperar) {
+                    val elegido = recuperados[configuracion.clave]
+                    if (elegido == null || compareValuesBy(pago, elegido, { it.fechaVencimiento }, { it.id }) < 0) {
+                        recuperados[configuracion.clave] = pago
+                    }
+                } else entregarAhora.add(pago)
+                anterior.copy(diaProgramado = null, ultimoAviso = hoy.toEpochDay())
             } else anterior
             val proximo = opciones.proximoAviso(actualizado, local, ahora, conservarHoraTranscurrida)
             val nuevo = actualizado.copy(
@@ -176,6 +183,7 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
                 if (siguiente == null || turno.isBefore(siguiente)) siguiente = turno
             }
         }
+        entregarAhora.addAll(recuperados.values)
         PlanAvisosPago(usuarioId, filas.map { it.pago }, entregarAhora, siguiente)
     }
 

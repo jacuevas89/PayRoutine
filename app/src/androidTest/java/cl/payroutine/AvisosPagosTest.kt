@@ -34,6 +34,34 @@ import org.junit.runner.RunWith
 @SdkSuppress(minSdkVersion = 33)
 class AvisosPagosTest {
     @Test
+    fun recuperaUnaSolaCuotaPorObligacionYConservaLaFechaAntesDeLaHora() = runBlocking {
+        val contexto = InstrumentationRegistry.getInstrumentation().targetContext
+        val base = Room.inMemoryDatabaseBuilder(contexto, BaseDatosPayRoutine::class.java).build()
+        try {
+            val repo = RepositorioFinanzas(base)
+            val hoy = LocalDate.of(2026, 12, 4)
+            val programado = hoy.atTime(20, 0).atZone(ZoneId.systemDefault())
+            repo.registrarUsuario("Perfil de prueba", "Prueba")
+            val usuario = requireNotNull(repo.observarUsuario().first()).id
+            val categoria = repo.observarCategorias().first().first { it.tipo == TipoMovimiento.Gasto }
+            repo.registrarDeuda(NuevaDeudaEnCuotas("Crédito", 3000, categoria.id, 0,
+                listOf(CuotaProgramada(hoy, 1000), CuotaProgramada(hoy.plusDays(1), 2000))))
+            val (primera, _) = repo.observarPagos().first()
+            repo.guardarConfiguracionAvisoPago(usuario, primera.id,
+                cl.payroutine.datos.local.entidad.OpcionesAvisoPago())
+            repo.planificarAvisosPago(programado.minusMinutes(10), false, false)
+            val antes = repo.planificarAvisosPago(programado.minusMinutes(5), false, false, recuperar = true)
+            assertEquals(programado, antes.siguiente)
+            assertTrue(antes.entregar.isEmpty())
+            val despues = repo.planificarAvisosPago(programado.plusDays(2), false, false, recuperar = true)
+            assertEquals(listOf(primera.id), despues.entregar.map { it.id })
+            assertTrue(repo.planificarAvisosPago(programado.plusDays(2), false, false, recuperar = true).entregar.isEmpty())
+        } finally {
+            base.close()
+        }
+    }
+
+    @Test
     fun programaCuotasIndependientesCancelaAlPagarYReanudaAlRevertir() = runBlocking {
         val prueba = InstrumentationRegistry.getInstrumentation()
         val contexto = prueba.targetContext

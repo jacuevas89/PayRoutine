@@ -229,7 +229,12 @@ internal fun Segmentos(opciones: List<String>, activa: Int, seleccionar: ((Int) 
     val fondoActivo = if (oscuro) AzulNoche else Superficie
     val textoActivo = if (oscuro) TextoSobreAcento else AzulNoche
     Row(
-        Modifier.fillMaxWidth().background(FondoSelector, RoundedCornerShape(12.dp)).padding(4.dp),
+        Modifier.fillMaxWidth()
+            .deslizarHorizontal(
+                avanzar = seleccionar?.takeIf { activa < opciones.lastIndex }?.let { { it(activa + 1) } },
+                regresar = seleccionar?.takeIf { activa > 0 }?.let { { it(activa - 1) } },
+            )
+            .background(FondoSelector, RoundedCornerShape(12.dp)).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         opciones.forEachIndexed { indice, opcion ->

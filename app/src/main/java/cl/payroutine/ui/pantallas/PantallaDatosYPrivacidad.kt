@@ -18,7 +18,6 @@ import cl.payroutine.ui.theme.AzulNoche
 import cl.payroutine.ui.theme.FondoGasto
 import cl.payroutine.ui.theme.FondoSelector
 import cl.payroutine.ui.theme.RojoGasto
-import cl.payroutine.ui.theme.TextoSecundario
 import cl.payroutine.viewmodel.EstadoBorrado
 
 @Composable
@@ -30,15 +29,13 @@ internal fun PantallaDatosYPrivacidad(
     limpiarError: () -> Unit,
 ) {
     var confirmar by rememberSaveable { mutableStateOf(false) }
+    var mostrarExportacion by rememberSaveable { mutableStateOf(false) }
     val eliminando = estado == EstadoBorrado.Eliminando
     Column(Modifier.fillMaxSize()) {
         Cabecera("Datos y privacidad", volver)
         Cuerpo(Modifier.weight(1f)) {
             FilaAjustes("Información de privacidad", "list", AzulNoche, FondoSelector, alPulsar = verInformacion)
-            FilaAjustes(
-                "Exportar datos", "download", TextoSecundario, FondoSelector,
-                detalle = "Pendiente de definición", habilitada = false,
-            )
+            FilaAjustes("Exportar datos", "download", AzulNoche, FondoSelector) { mostrarExportacion = true }
             FilaAjustes(
                 "Eliminar todos los datos", "alert", RojoGasto, FondoGasto, colorTitulo = RojoGasto,
             ) {
@@ -47,6 +44,12 @@ internal fun PantallaDatosYPrivacidad(
             }
         }
     }
+    if (mostrarExportacion) AlertDialog(
+        onDismissRequest = { mostrarExportacion = false },
+        title = { Text("Exportar datos") },
+        text = { Text("Esta funcionalidad aún no está disponible. Será incorporada en una próxima actualización de PayRoutine.") },
+        confirmButton = { TextButton(onClick = { mostrarExportacion = false }) { Text("Entendido") } },
+    )
     if (confirmar || eliminando) {
         fun cerrar() {
             if (!eliminando) {

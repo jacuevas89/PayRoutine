@@ -2,6 +2,7 @@ package cl.payroutine.recordatorios
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,6 +12,7 @@ import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteException
 import android.media.AudioAttributes
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -23,8 +25,8 @@ import cl.payroutine.datos.local.entidad.PreferenciasPresupuesto
 import cl.payroutine.datos.local.entidad.OpcionesAvisoPago
 import cl.payroutine.datos.local.entidad.AvisoEmitido
 import cl.payroutine.datos.local.entidad.PagoPendiente
-import cl.payroutine.datos.local.entidad.fechaAviso
 import cl.payroutine.datos.local.entidad.indice
+import cl.payroutine.datos.local.entidad.siguienteAviso
 import cl.payroutine.datos.repositorio.RepositorioFinanzas
 import cl.payroutine.ui.pantallas.fechaEnPantalla
 import cl.payroutine.ui.pantallas.montoEnPantalla
@@ -34,6 +36,10 @@ import java.time.ZonedDateTime
 import java.util.UUID
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 
 internal const val ABRIR_NUEVO_MOVIMIENTO = "cl.payroutine.recordatorios.ABRIR_NUEVO_MOVIMIENTO"
 internal const val ABRIR_PRESUPUESTO = "cl.payroutine.recordatorios.ABRIR_PRESUPUESTO"
@@ -47,12 +53,14 @@ internal const val AVISO_PAGOS = "cl.payroutine.recordatorios.AVISO_PAGOS"
 internal const val EXTRA_PROGRAMACION = "programacion"
 internal const val EXTRA_DIA = "dia"
 internal const val CANAL_MOVIMIENTOS = "recordatorio_movimientos"
-private const val CANAL_PRESUPUESTO = "recordatorio_presupuesto"
+internal const val CANAL_PRESUPUESTO = "recordatorio_presupuesto"
 internal const val CANAL_PAGOS = "recordatorios_pagos"
 private const val ID_AVISO = 91
 private const val ID_AVISO_PRESUPUESTO = 92
 private const val ID_GENERAR_PRESUPUESTO = 93
 private const val ID_ALARMA_PAGOS = 94
+private const val ID_AVISO_PRUEBA = 95
+private const val EXTRA_PUBLICACION = "cl.payroutine.recordatorios.publicacion"
 private const val FLAGS_ALARMA = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
 
 internal class RecordatoriosMovimientos(
@@ -62,6 +70,12 @@ internal class RecordatoriosMovimientos(
     private val alarmas = requireNotNull(contexto.getSystemService(AlarmManager::class.java))
     private val notificaciones = requireNotNull(contexto.getSystemService(NotificationManager::class.java))
     private val mutex = Mutex()
+
+    init {
+        prepararCanal(CANAL_MOVIMIENTOS, "Recordatorio de movimientos")
+        prepararCanal(CANAL_PAGOS, "Vencimientos de pagos")
+        prepararCanal(CANAL_PRESUPUESTO, "Presupuesto mensual")
+    }
 
     fun observar(usuarioId: String) = repositorio.observarRecordatorio(usuarioId)
     fun observarConfiguracionesPagos(usuarioId: String): kotlinx.coroutines.flow.Flow<List<cl.payroutine.datos.local.dao.ConfiguracionConProgramacion>> =
@@ -73,10 +87,13 @@ internal class RecordatoriosMovimientos(
     fun canalSilenciado(canal: String = CANAL_MOVIMIENTOS): Boolean = notificaciones.getNotificationChannel(canal)
         ?.let { it.importance < NotificationManager.IMPORTANCE_DEFAULT || it.sound == null } ?: false
 
-    fun notificacionesHabilitadas(): Boolean = notificacionesHabilitadas(CANAL_MOVIMIENTOS)
-    fun notificacionesPagosHabilitadas(): Boolean = notificacionesHabilitadas(CANAL_PAGOS)
+    fun vibracionDesactivada(canal: String): Boolean =
+        notificaciones.getNotificationChannel(canal)?.shouldVibrate() == false
 
-    private fun notificacionesHabilitadas(canal: String): Boolean {
+    fun actividadRestringida(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+        contexto.getSystemService(ActivityManager::class.java)?.isBackgroundRestricted == true
+
+    fun notificacionesHabilitadas(canal: String): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(contexto, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return false
@@ -89,24 +106,20 @@ internal class RecordatoriosMovimientos(
             ?: RecordatorioMovimiento(usuarioId)
         val ahora = ZonedDateTime.now()
         val nuevo = cambiar(anterior)
-        val referencia = if (nuevo.activo && !anterior.activo) {
-            val hoy = ahora.toLocalDate()
-            val fecha = if (hoy.atTime(nuevo.hora).atZone(ahora.zone).isAfter(ahora)) hoy else hoy.plusDays(1)
-            fecha.toEpochDay()
-        } else {
-            anterior.fechaReferencia
-        }
+        if (nuevo == anterior) return@withLock
+        val referencia = if (nuevo.activo) ahora.toLocalDate().toEpochDay() else anterior.fechaReferencia
         val guardado = nuevo.copy(fechaReferencia = referencia, programacionId = UUID.randomUUID().toString())
         repositorio.guardarRecordatorio(guardado)
         programar(guardado, ahora)
         if (!guardado.activo) notificaciones.cancel(ID_AVISO)
     }
 
-    suspend fun restaurar(siFalta: Boolean = false) = mutex.withLock {
-        val ahora = ZonedDateTime.now()
+    suspend fun restaurar(siFalta: Boolean = false, ahora: ZonedDateTime = ZonedDateTime.now()) = mutex.withLock {
         if (!siFalta || alarmaExistente() == null) programar(repositorio.obtenerRecordatorio(), ahora)
-        prepararPresupuesto(ahora, siFalta)
-        prepararAvisosPagos(ahora, conservarHora = siFalta && alarmaExistente(AVISO_PAGOS, ID_ALARMA_PAGOS) != null)
+        val presupuestoPendiente = alarmaExistente(AVISO_PRESUPUESTO, ID_AVISO_PRESUPUESTO) != null
+        if (!siFalta || !presupuestoPendiente) prepararPresupuesto(ahora, recuperar = !presupuestoPendiente)
+        val pagosPendientes = alarmaExistente(AVISO_PAGOS, ID_ALARMA_PAGOS) != null
+        prepararAvisosPagos(ahora, conservarHora = pagosPendientes, recuperar = !pagosPendientes)
     }
 
     suspend fun configurarPago(usuarioId: String, pagoId: Int, opciones: OpcionesAvisoPago?) =
@@ -116,8 +129,8 @@ internal class RecordatoriosMovimientos(
         }
 
     suspend fun restaurarPagos() = mutex.withLock {
-        val conservar = alarmaExistente(AVISO_PAGOS, ID_ALARMA_PAGOS) != null
-        prepararAvisosPagos(ZonedDateTime.now(), conservarHora = conservar)
+        val programada = alarmaExistente(AVISO_PAGOS, ID_ALARMA_PAGOS) != null
+        prepararAvisosPagos(ZonedDateTime.now(), conservarHora = programada, recuperar = !programada)
     }
 
     suspend fun recibirAvisosPagos(instante: Long, ahora: ZonedDateTime = ZonedDateTime.now()) = mutex.withLock {
@@ -130,8 +143,9 @@ internal class RecordatoriosMovimientos(
         ahora: ZonedDateTime,
         entregar: Boolean = false,
         conservarHora: Boolean = false,
+        recuperar: Boolean = false,
     ) {
-        val plan = repositorio.planificarAvisosPago(ahora, entregar, conservarHora, notificacionesPagosHabilitadas())
+        val plan = repositorio.planificarAvisosPago(ahora, entregar, conservarHora, recuperar)
         val pendientes = plan.pendientes.associateBy { it.id }
         notificaciones.activeNotifications.filter { it.tag == CANAL_PAGOS }.forEach { aviso ->
             val pago = pendientes[aviso.id]
@@ -147,11 +161,15 @@ internal class RecordatoriosMovimientos(
             Log.i("Recordatorios", "Alarma de pagos programada para $siguiente; hora exacta: ${alarmasExactasHabilitadas()}")
         }
         val usuarioId = plan.usuarioId ?: return
-        plan.entregar.forEach { pago ->
-            publicar(
-                usuarioId, pago.id, CANAL_PAGOS, "Vencimientos de pagos",
-                ABRIR_PAGO, pago.descripcion, textoPago(pago, ahora), pago.id, ahora,
-            )
+        coroutineScope {
+            plan.entregar.map { pago ->
+                async {
+                    publicar(
+                        usuarioId, pago.id, CANAL_PAGOS, "Vencimientos de pagos",
+                        ABRIR_PAGO, pago.descripcion, textoPago(pago, ahora), pago.id, ahora,
+                    )
+                }
+            }.awaitAll()
         }
     }
 
@@ -162,34 +180,30 @@ internal class RecordatoriosMovimientos(
 
     suspend fun restaurarPresupuesto() = mutex.withLock { prepararPresupuesto(ZonedDateTime.now()) }
 
-    suspend fun actualizarAvisoPresupuesto(usuarioId: String, cambiar: (PreferenciasPresupuesto) -> PreferenciasPresupuesto) =
+    suspend fun actualizarAvisoPresupuesto(
+        usuarioId: String,
+        ahora: ZonedDateTime = ZonedDateTime.now(),
+        cambiar: (PreferenciasPresupuesto) -> PreferenciasPresupuesto,
+    ) =
         mutex.withLock {
-            repositorio.actualizarPreferenciasPresupuesto(usuarioId, cambiar)
-            prepararPresupuesto(ZonedDateTime.now())
+            var cambio = false
+            repositorio.actualizarPreferenciasPresupuesto(usuarioId) { anterior ->
+                val nueva = cambiar(anterior)
+                cambio = nueva != anterior
+                if (cambio) nueva.copy(diaProgramadoAviso = null) else anterior
+            }
+            if (cambio) prepararPresupuesto(ahora)
         }
 
-    suspend fun recibirAvisoPresupuesto(dia: Long) = mutex.withLock {
-        val ahora = ZonedDateTime.now()
-        val mes = YearMonth.from(ahora)
-        repositorio.generarPresupuestoAutomatico(mes, ahora.zone)
-        val preferencias = repositorio.preferenciasPresupuesto()
-        if (preferencias?.avisoActivo == true &&
-            preferencias.ultimoMesAvisado != mes.indice() &&
-            preferencias.fechaAviso(mes, ahora).toLocalDate().toEpochDay() == dia &&
-            !ahora.isBefore(preferencias.fechaAviso(mes, ahora)) &&
-            !repositorio.existePresupuesto(mes)
-        ) {
-            publicar(
-                preferencias.usuarioId, ID_AVISO_PRESUPUESTO, CANAL_PRESUPUESTO, "Presupuesto mensual",
-                ABRIR_PRESUPUESTO, "Configura tu presupuesto",
-                "Crea el presupuesto de este mes o copia los límites del mes anterior.",
-            )
-            repositorio.actualizarPreferenciasPresupuesto(preferencias.usuarioId) { it.copy(ultimoMesAvisado = mes.indice()) }
-        }
-        prepararPresupuesto(ahora)
+    suspend fun recibirAvisoPresupuesto(dia: Long, ahora: ZonedDateTime = ZonedDateTime.now()) = mutex.withLock {
+        prepararPresupuesto(ahora, diaRecibido = dia)
     }
 
-    private suspend fun prepararPresupuesto(ahora: ZonedDateTime, conservarAviso: Boolean = false) {
+    private suspend fun prepararPresupuesto(
+        ahora: ZonedDateTime,
+        recuperar: Boolean = false,
+        diaRecibido: Long? = null,
+    ) {
         val mes = YearMonth.from(ahora)
         repositorio.generarPresupuestoAutomatico(mes, ahora.zone)
         val preferencias = repositorio.preferenciasPresupuesto()
@@ -204,12 +218,28 @@ internal class RecordatoriosMovimientos(
             return
         }
         if (existe) notificaciones.cancel(ID_AVISO_PRESUPUESTO)
-        if (conservarAviso && !existe && alarmaExistente(AVISO_PRESUPUESTO, ID_AVISO_PRESUPUESTO) != null) return
-        val fecha = preferencias.fechaAviso(mes, ahora)
-        val siguiente = if (existe || preferencias.ultimoMesAvisado == mes.indice() || !fecha.isAfter(ahora)) {
-            preferencias.fechaAviso(mes.plusMonths(1), ahora)
-        } else fecha
-        val intencion = intencionAlarma(AVISO_PRESUPUESTO).putExtra(EXTRA_DIA, siguiente.toLocalDate().toEpochDay())
+        val programado = preferencias.diaProgramadoAviso
+        val fechaProgramada = programado?.let(LocalDate::ofEpochDay)
+        val debeEntregar = !existe && preferencias.ultimoMesAvisado != mes.indice() &&
+            fechaProgramada != null && YearMonth.from(fechaProgramada) == mes &&
+            !ahora.isBefore(fechaProgramada.atTime(preferencias.minutoAviso / 60, preferencias.minutoAviso % 60).atZone(ahora.zone)) &&
+            (recuperar || diaRecibido == programado)
+        val actualizadas = if (debeEntregar) {
+            publicar(
+                preferencias.usuarioId, ID_AVISO_PRESUPUESTO, CANAL_PRESUPUESTO, "Presupuesto mensual",
+                ABRIR_PRESUPUESTO, "Configura tu presupuesto",
+                "Crea el presupuesto de este mes o copia los límites del mes anterior.", ahora = ahora,
+            )
+            preferencias.copy(ultimoMesAvisado = mes.indice())
+        } else preferencias
+        val siguiente = actualizadas.siguienteAviso(ahora, existe)
+        val dia = siguiente.toLocalDate().toEpochDay()
+        if (actualizadas.ultimoMesAvisado != preferencias.ultimoMesAvisado || programado != dia) {
+            repositorio.actualizarPreferenciasPresupuesto(preferencias.usuarioId) {
+                it.copy(ultimoMesAvisado = actualizadas.ultimoMesAvisado, diaProgramadoAviso = dia)
+            }
+        }
+        val intencion = intencionAlarma(AVISO_PRESUPUESTO).putExtra(EXTRA_DIA, dia)
         agendar(generarAlarma(AVISO_PRESUPUESTO, ID_AVISO_PRESUPUESTO, intencion), siguiente)
     }
 
@@ -264,16 +294,23 @@ internal class RecordatoriosMovimientos(
         }
     }
 
-    private fun programar(configuracion: RecordatorioMovimiento?, ahora: ZonedDateTime) {
+    private suspend fun programar(configuracion: RecordatorioMovimiento?, ahora: ZonedDateTime) {
         if (configuracion?.activo != true) {
             cancelarAlarma()
+            if (configuracion?.diaProgramado != null) {
+                repositorio.guardarRecordatorio(configuracion.copy(diaProgramado = null))
+            }
             return
         }
         val siguiente = configuracion.siguienteAviso(ahora)
+        val dia = siguiente.toLocalDate().toEpochDay()
         val intent = intencionAlarma()
             .putExtra(EXTRA_PROGRAMACION, configuracion.programacionId)
-            .putExtra(EXTRA_DIA, siguiente.toLocalDate().toEpochDay())
+            .putExtra(EXTRA_DIA, dia)
         agendar(generarAlarma(AVISO_MOVIMIENTO, ID_AVISO, intent), siguiente)
+        if (configuracion.diaProgramado != dia) {
+            repositorio.guardarRecordatorio(configuracion.copy(diaProgramado = dia))
+        }
     }
 
     private fun generarAlarma(accion: String, id: Int, intent: Intent = intencionAlarma(accion)): PendingIntent =
@@ -308,33 +345,59 @@ internal class RecordatoriosMovimientos(
         vencimientoId: Int? = null,
         ahora: ZonedDateTime = ZonedDateTime.now(),
     ) {
-        val permitido = notificacionesHabilitadas(canal)
-        val mostrado = if (permitido) try {
-            mostrarEnAndroid(usuarioId, id, canal, nombreCanal, destino, titulo, mensaje, vencimientoId)
-            true
-        } catch (error: SecurityException) {
-            Log.w("Recordatorios", "Android impidió publicar el aviso", error)
-            false
-        } else false
+        val habilitado = notificacionesHabilitadas(canal)
+        val exactas = alarmasExactasHabilitadas()
+        val mostrado = habilitado && exactas &&
+            intentarPublicar(usuarioId, id, canal, nombreCanal, destino, titulo, mensaje, vencimientoId)
+        val motivo = when {
+            mostrado -> null
+            !habilitado || !notificacionesHabilitadas(canal) -> "notificaciones bloqueadas"
+            !exactas -> "alarmas exactas bloqueadas"
+            else -> "Android no confirmó la publicación"
+        }
         repositorio.guardarAviso(AvisoEmitido(
             "$usuarioId:$destino:$id:${ahora.toLocalDate().toEpochDay()}",
             usuarioId, titulo, mensaje, ahora.toInstant().toEpochMilli(), mostrado,
+            motivoNoPublicado = motivo,
         ))
         Log.i("Recordatorios", if (mostrado) "Aviso publicado en Android" else "Aviso registrado con publicación bloqueada")
     }
 
-    private fun mostrarEnAndroid(
-        usuarioId: String, id: Int, canal: String, nombreCanal: String, destino: String,
-        titulo: String, mensaje: String, vencimientoId: Int?,
-    ) {
+    fun noMolestarActivo(): Boolean = notificaciones.currentInterruptionFilter in setOf(
+        NotificationManager.INTERRUPTION_FILTER_NONE, NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+        NotificationManager.INTERRUPTION_FILTER_ALARMS,
+    )
+
+    suspend fun enviarPrueba(usuarioId: String, canal: String): Boolean {
+        val nombreCanal = when (canal) {
+            CANAL_PAGOS -> "Vencimientos de pagos"
+            CANAL_PRESUPUESTO -> "Presupuesto mensual"
+            else -> "Recordatorio de movimientos"
+        }
+        return intentarPublicar(usuarioId, ID_AVISO_PRUEBA, canal, nombreCanal, "cl.payroutine.recordatorios.PRUEBA",
+            "Notificación de prueba", "PayRoutine pudo enviar este aviso de prueba.", null)
+    }
+
+    private fun prepararCanal(canal: String, nombre: String) {
+        if (notificaciones.getNotificationChannel(canal) != null) return
         notificaciones.createNotificationChannel(
-            NotificationChannel(canal, nombreCanal, NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(canal, nombre, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                enableVibration(true)
                 setSound(
                     Settings.System.DEFAULT_NOTIFICATION_URI,
                     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build(),
                 )
             },
         )
+    }
+
+    private suspend fun intentarPublicar(
+        usuarioId: String, id: Int, canal: String, nombreCanal: String, destino: String,
+        titulo: String, mensaje: String, vencimientoId: Int?,
+    ): Boolean {
+        prepararCanal(canal, nombreCanal)
+        if (!notificacionesHabilitadas(canal)) return false
+        val identificador = UUID.randomUUID().toString()
         val intent = Intent(contexto, MainActivity::class.java)
             .setAction(destino)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -350,8 +413,20 @@ internal class RecordatoriosMovimientos(
             .setStyle(NotificationCompat.BigTextStyle().bigText(mensaje))
             .setContentIntent(abrir)
             .setAutoCancel(true)
+            .addExtras(Bundle().apply { putString(EXTRA_PUBLICACION, identificador) })
             .build()
-        if (vencimientoId == null) notificaciones.notify(id, notificacion)
-        else notificaciones.notify(CANAL_PAGOS, id, notificacion)
+        try {
+            if (vencimientoId == null) notificaciones.notify(id, notificacion)
+            else notificaciones.notify(CANAL_PAGOS, id, notificacion)
+            repeat(24) {
+                if (notificaciones.activeNotifications.any {
+                    it.id == id && it.notification.extras.getString(EXTRA_PUBLICACION) == identificador
+                }) return true
+                delay(85)
+            }
+        } catch (error: SecurityException) {
+            Log.w("Recordatorios", "Android impidió publicar el aviso", error)
+        }
+        return false
     }
 }
