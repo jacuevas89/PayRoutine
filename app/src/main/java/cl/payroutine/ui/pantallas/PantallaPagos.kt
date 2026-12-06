@@ -75,7 +75,11 @@ internal fun PantallaPagos(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().deslizarHorizontal(
+        avanzar = if (seleccionando) null else verHistorial,
+        regresar = null,
+        protegerBordes = true,
+    )) {
         Cabecera("Pagos pendientes", accion = "Calendario", alAccionar = verCalendario)
         LazyColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),

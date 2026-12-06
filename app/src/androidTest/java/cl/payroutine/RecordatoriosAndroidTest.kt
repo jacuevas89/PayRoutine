@@ -42,34 +42,34 @@ class RecordatoriosAndroidTest {
         val flags = PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
         try {
             instrumentacion.uiAutomation.grantRuntimePermission(contexto.packageName, Manifest.permission.POST_NOTIFICATIONS)
-            val ahora = ZonedDateTime.now()
+            val ahora = ZonedDateTime.now().plusMonths(1).withDayOfMonth(4).withHour(10).withMinute(0).withSecond(0)
             val dia = ahora.toLocalDate().toEpochDay()
             val mes = YearMonth.from(ahora)
             repo.registrarUsuario("Perfil con presupuesto", "Prueba")
             val perfil = requireNotNull(repo.observarUsuario().first()).id
             repo.guardarPresupuestoMensual(perfil, mes, 30000L, emptyMap())
-            servicio.actualizarAvisoPresupuesto(perfil) {
-                it.copy(avisoActivo = true, diaAviso = ahora.dayOfMonth, minutoAviso = 0)
+            servicio.actualizarAvisoPresupuesto(perfil, ahora) {
+                it.copy(avisoActivo = true, diaAviso = ahora.dayOfMonth, minutoAviso = 11 * 60)
             }
             assertNotNull(PendingIntent.getBroadcast(contexto, 92, intencion, flags))
-            servicio.recibirAvisoPresupuesto(dia)
+            servicio.recibirAvisoPresupuesto(dia, ahora.plusHours(1))
             assertNull(requireNotNull(repo.preferenciasPresupuesto()).ultimoMesAvisado)
             assertTrue(sistema.activeNotifications.none { it.id == 92 })
 
             servicio.eliminarDatosLocales()
             repo.registrarUsuario("Perfil sin presupuesto", "Otro")
             val otro = requireNotNull(repo.observarUsuario().first()).id
-            servicio.actualizarAvisoPresupuesto(otro) {
-                it.copy(avisoActivo = true, diaAviso = ahora.dayOfMonth, minutoAviso = 0)
+            servicio.actualizarAvisoPresupuesto(otro, ahora) {
+                it.copy(avisoActivo = true, diaAviso = ahora.dayOfMonth, minutoAviso = 11 * 60)
             }
-            servicio.recibirAvisoPresupuesto(dia)
+            servicio.recibirAvisoPresupuesto(dia, ahora.plusHours(1))
             withTimeout(5_000) {
                 while (sistema.activeNotifications.none { it.id == 92 }) delay(50)
             }
             val aviso = sistema.activeNotifications.single { it.id == 92 }.notification
             assertEquals("Configura tu presupuesto", aviso.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
             assertNotNull(aviso.contentIntent)
-            servicio.recibirAvisoPresupuesto(dia)
+            servicio.recibirAvisoPresupuesto(dia, ahora.plusHours(1))
             assertEquals(1, sistema.activeNotifications.count { it.id == 92 })
             servicio.eliminarDatosLocales()
             assertNull(repo.preferenciasPresupuesto())

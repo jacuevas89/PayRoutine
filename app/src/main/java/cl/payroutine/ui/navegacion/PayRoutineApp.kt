@@ -1,5 +1,7 @@
 package cl.payroutine.ui.navegacion
 
+import cl.payroutine.datos.local.EstadoConsejoInicio
+
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -40,6 +42,8 @@ import cl.payroutine.datos.local.entidad.Usuario
 import cl.payroutine.datos.local.PatronFondoInicio
 import cl.payroutine.datos.local.TemaVisual
 import cl.payroutine.datos.local.entidad.PreferenciasPresupuesto
+import cl.payroutine.datos.local.dao.MovimientoConCategoria
+import cl.payroutine.datos.local.entidad.ModalidadPresupuesto
 import cl.payroutine.datos.local.entidad.ConsejoAhorro
 import cl.payroutine.ui.pantallas.*
 import cl.payroutine.ui.theme.*
@@ -103,6 +107,10 @@ internal fun PayRoutineApp(
     vencimientoDelAviso: Int?,
     cambiarTema: (TemaVisual) -> Unit,
     cambiarPatronFondo: (PatronFondoInicio) -> Unit,
+    mostrarConsejos: Boolean,
+    cambiarVisibilidadConsejos: (Boolean) -> Unit,
+    tarjetaConsejo: EstadoConsejoInicio,
+    descartarConsejo: (String) -> Unit,
     consumirAviso: () -> Unit,
 ) {
     val estado by perfil.estado.collectAsState()
@@ -133,6 +141,10 @@ internal fun PayRoutineApp(
         vencimientoDelAviso = vencimientoDelAviso,
         cambiarTema = cambiarTema,
         cambiarPatronFondo = cambiarPatronFondo,
+        mostrarConsejos = mostrarConsejos,
+        cambiarVisibilidadConsejos = cambiarVisibilidadConsejos,
+        tarjetaConsejo = tarjetaConsejo,
+        descartarConsejo = descartarConsejo,
         consumirAviso = consumirAviso,
         registrar = perfil::registrar,
     )
@@ -161,6 +173,10 @@ internal fun NavegacionPayRoutine(
     vencimientoDelAviso: Int? = null,
     cambiarTema: (TemaVisual) -> Unit = {},
     cambiarPatronFondo: (PatronFondoInicio) -> Unit = {},
+    mostrarConsejos: Boolean = true,
+    cambiarVisibilidadConsejos: (Boolean) -> Unit = {},
+    tarjetaConsejo: EstadoConsejoInicio = EstadoConsejoInicio(),
+    descartarConsejo: (String) -> Unit = {},
     consumirAviso: () -> Unit = {},
     registrar: (String, String) -> Unit,
 ) {
@@ -176,6 +192,13 @@ internal fun NavegacionPayRoutine(
         if (presupuesto != null && preferencias == null) {
             AjustarBarraDeEstado(Superficie)
             Box(Modifier.fillMaxSize().background(Superficie), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else if (recordatorios != null && preferencias?.configuracionPendiente == true && preferencias.configurarNotificaciones) {
+            AjustarBarraDeEstado(Fondo, Fondo)
+            Scaffold(containerColor = Fondo) { espacio ->
+                Box(Modifier.fillMaxSize().padding(espacio).consumeWindowInsets(espacio)) {
+                    PantallaPermisosIniciales(recordatorios) { recordatorios.finalizarConfiguracionInicial(usuario.id) }
+                }
+            }
         } else if (presupuesto != null && preferencias?.configuracionPendiente == true) {
             val actual = inicio?.fecha?.let { YearMonth.from(it.hoy) } ?: YearMonth.now()
             var periodo by rememberSaveable { mutableStateOf(actual.toString()) }
@@ -208,6 +231,10 @@ internal fun NavegacionPayRoutine(
                 vencimientoDelAviso = vencimientoDelAviso,
                 cambiarTema = cambiarTema,
                 cambiarPatronFondo = cambiarPatronFondo,
+                mostrarConsejos = mostrarConsejos,
+                cambiarVisibilidadConsejos = cambiarVisibilidadConsejos,
+                tarjetaConsejo = tarjetaConsejo,
+                descartarConsejo = descartarConsejo,
                 consumirAviso = consumirAviso,
             )
         }
@@ -239,6 +266,10 @@ private fun NavegacionPrincipal(
     vencimientoDelAviso: Int?,
     cambiarTema: (TemaVisual) -> Unit,
     cambiarPatronFondo: (PatronFondoInicio) -> Unit,
+    mostrarConsejos: Boolean,
+    cambiarVisibilidadConsejos: (Boolean) -> Unit,
+    tarjetaConsejo: EstadoConsejoInicio,
+    descartarConsejo: (String) -> Unit,
     consumirAviso: () -> Unit,
 ) {
     val navegador = rememberNavController()
@@ -248,6 +279,8 @@ private fun NavegacionPrincipal(
     val borradoActual by rememberUpdatedState(borrado)
     val datosActuales by rememberUpdatedState(inicio)
     val consejosActuales by rememberUpdatedState(consejos)
+    val mostrarConsejosActual by rememberUpdatedState(mostrarConsejos)
+    val tarjetaConsejoActual by rememberUpdatedState(tarjetaConsejo)
     val historial = remember(recordatorios, usuario.id) { recordatorios?.historial(usuario.id) }
         ?.collectAsState(initial = null)?.value
     val historialActual by rememberUpdatedState(historial)
@@ -335,7 +368,14 @@ private fun NavegacionPrincipal(
             NavHost(
                 navController = navegador,
                 startDestination = Seccion.Inicio.ruta,
-                modifier = Modifier.fillMaxSize().padding(espacioInterior).consumeWindowInsets(espacioInterior),
+                modifier = Modifier.fillMaxSize().padding(espacioInterior).consumeWindowInsets(espacioInterior)
+                    .deslizarHorizontal(
+                        avanzar = seccionActual?.let { Seccion.entries.getOrNull(it.ordinal + 1) }
+                            ?.let { destino -> { irA(entradaActual, destino) } },
+                        regresar = seccionActual?.let { Seccion.entries.getOrNull(it.ordinal - 1) }
+                            ?.let { destino -> { irA(entradaActual, destino) } },
+                        protegerBordes = true,
+                    ),
             ) {
                 composable(Seccion.Inicio.ruta) { origen ->
                     PantallaInicio(
@@ -348,10 +388,19 @@ private fun NavegacionPrincipal(
                         avisosNoLeidos = historialActual.orEmpty().count { !it.leido },
                         verAjustes = { abrir(origen, AJUSTES) },
                         verMovimiento = { abrir(origen, "$DETALLE_MOVIMIENTO/$it") },
+                        consejos = if (mostrarConsejosActual) consejosActuales else emptyList(),
+                        tarjetaConsejo = tarjetaConsejoActual,
+                        descartarConsejo = descartarConsejo,
+                        verConsejos = { abrir(origen, CONSEJOS_AHORRO) },
+                        editarMovimiento = { abrir(origen, "$EDITAR_MOVIMIENTO/$it") },
+                        eliminarMovimiento = { abrir(origen, "$DETALLE_MOVIMIENTO/$it?eliminar=true") },
                     )
                 }
                 composable(Seccion.Movimientos.ruta) { origen ->
-                    PantallaMovimientos(datosActuales, categoriasActuales) { abrir(origen, "$DETALLE_MOVIMIENTO/$it") }
+                    PantallaMovimientos(datosActuales, categoriasActuales,
+                        editarMovimiento = { abrir(origen, "$EDITAR_MOVIMIENTO/$it") },
+                        eliminarMovimiento = { abrir(origen, "$DETALLE_MOVIMIENTO/$it?eliminar=true") },
+                    ) { abrir(origen, "$DETALLE_MOVIMIENTO/$it") }
                 }
                 composable(Seccion.Presupuesto.ruta) { origen ->
                     val mes = YearMonth.parse(periodoPresupuesto)
@@ -383,7 +432,11 @@ private fun NavegacionPrincipal(
                             }
                         },
                         estado = operacion,
-                        verExcedido = { abrir(origen, "$PRESUPUESTO_EXCEDIDO/$mes/$it") },
+                        cambiarModalidad = {
+                            presupuesto?.limpiarError()
+                            abrir(origen, "$EDITAR_PRESUPUESTO/$mes/false?modalidad=${it.name}")
+                        },
+                        verDetalle = { abrir(origen, "$PRESUPUESTO_EXCEDIDO/$mes/$it") },
                     )
                     if (confirmarAutomatico) ConfirmarPresupuestoAutomatico(
                         actual,
@@ -458,6 +511,7 @@ private fun NavegacionPrincipal(
                     }
                     PantallaNuevoPago(
                         categoriasActuales, reintentarCategorias, estadoRegistro, registro::guardar, registro::guardarDeuda,
+                        recordatorios = recordatorios,
                     ) { volver(origen) }
                 }
                 composable(
@@ -467,19 +521,33 @@ private fun NavegacionPrincipal(
                     val mes = YearMonth.parse(requireNotNull(origen.arguments?.getString("periodo")))
                     val id = requireNotNull(origen.arguments).getInt("categoria")
                     val periodo = presupuestosActuales?.get(mes)
-                    PantallaPresupuestoExcedido(
+                    val gastos = movimientosDelPeriodo(datosActuales, mes).filterNot { it.esIngreso() }
+                    val (presupuestados, sinPresupuesto) =
+                        periodo?.separarGastos(gastos) ?: (emptyList<MovimientoConCategoria>() to gastos)
+                    val limite = when (id) {
+                        0 -> periodo?.total
+                        -1 -> periodo?.sinCategoria
+                        else -> periodo?.limites?.get(id)?.toBigDecimal()
+                    }
+                    PantallaDetallePresupuesto(
                         mes,
-                        categoriasActuales.categorias.find { it.categoria.id == id }?.categoria?.nombre ?: "Presupuesto",
-                        if (id == 0) periodo?.datos?.limiteGeneral else periodo?.limites?.get(id),
-                        movimientosDelPeriodo(datosActuales, mes).filter { !it.esIngreso() && (id == 0 || it.movimiento.categoriaId == id) },
+                        if (id == -1) "Sin categoría" else categoriasActuales.categorias.find { it.categoria.id == id }
+                            ?.categoria?.nombre ?: "Detalle del presupuesto",
+                        limite,
+                        if (id == 0) presupuestados else presupuestados.filter {
+                            it.movimiento.categoriaId == id.takeIf { categoria -> categoria != -1 }
+                        },
+                        if (id == 0) sinPresupuesto else emptyList(),
                         datosActuales?.fecha?.zona ?: ZoneId.systemDefault(),
                         volver = { volver(origen) },
                         editar = { abrir(origen, "$EDITAR_PRESUPUESTO/$mes/false") },
                     )
                 }
                 composable(
-                    "$EDITAR_PRESUPUESTO/{periodo}/{copiar}",
-                    arguments = listOf(navArgument("periodo") { type = NavType.StringType }, navArgument("copiar") { type = NavType.BoolType }),
+                    "$EDITAR_PRESUPUESTO/{periodo}/{copiar}?modalidad={modalidad}",
+                    arguments = listOf(navArgument("periodo") { type = NavType.StringType },
+                        navArgument("copiar") { type = NavType.BoolType },
+                        navArgument("modalidad") { type = NavType.StringType; nullable = true; defaultValue = null }),
                 ) { origen ->
                     val mes = YearMonth.parse(requireNotNull(origen.arguments?.getString("periodo")))
                     val copiar = requireNotNull(origen.arguments).getBoolean("copiar")
@@ -487,7 +555,7 @@ private fun NavegacionPrincipal(
                     if (presupuesto == null || presupuestosActuales != null) PantallaEditarPresupuesto(
                         mes = mes,
                         origen = presupuestosActuales?.get(if (copiar) mes.minusMonths(1) else mes),
-                        modalidadInicial = null,
+                        modalidadInicial = origen.arguments?.getString("modalidad")?.let(ModalidadPresupuesto::valueOf),
                         categorias = categoriasActuales.categorias.map { it.categoria }.filter { it.tipo == TipoMovimiento.Gasto },
                         gastos = movimientosDelPeriodo(datosActuales, mes).filterNot { it.esIngreso() },
                         estado = operacion,
@@ -515,6 +583,8 @@ private fun NavegacionPrincipal(
                         verDatosYPrivacidad = { abrir(origen, DATOS_Y_PRIVACIDAD) },
                         cambiarTema = cambiarTema,
                         cambiarPatronFondo = cambiarPatronFondo,
+                        mostrarConsejos = mostrarConsejosActual,
+                        cambiarVisibilidadConsejos = cambiarVisibilidadConsejos,
                     )
                 }
                 composable(DATOS_Y_PRIVACIDAD) { origen ->
@@ -571,17 +641,13 @@ private fun NavegacionPrincipal(
                     PantallaRecordatorios(
                         configuracion = configuracion ?: RecordatorioMovimiento(usuario.id),
                         error = error,
-                        notificacionesHabilitadas = { recordatorios?.notificacionesHabilitadas() ?: true },
-                        alarmasExactasHabilitadas = { recordatorios?.alarmasExactasHabilitadas() ?: true },
-                        canalSilenciado = { recordatorios?.canalSilenciado() ?: false },
-                        canalPagosSilenciado = { recordatorios?.canalPagosSilenciado() ?: false },
+                        recordatorios = recordatorios,
                         actualizar = { recordatorios?.actualizar(usuario.id, it) },
                         presupuesto = preferenciasActuales ?: PreferenciasPresupuesto(usuario.id),
                         actualizarPresupuesto = { recordatorios?.actualizarPresupuesto(usuario.id, it) },
                         avisosPagos = avisosPagos,
                         pagos = pagosActuales,
                         configurarPago = { id, opciones -> recordatorios?.configurarPago(usuario.id, id, opciones) },
-                        notificacionesPagosHabilitadas = { recordatorios?.notificacionesPagosHabilitadas() ?: true },
                     ) { volver(origen) }
                 }
                 composable(CALENDARIO) { origen ->
@@ -614,8 +680,9 @@ private fun NavegacionPrincipal(
                     ) { volver(origen) }
                 }
                 composable(
-                    "$DETALLE_MOVIMIENTO/{id}",
-                    arguments = listOf(navArgument("id") { type = NavType.IntType }),
+                    "$DETALLE_MOVIMIENTO/{id}?eliminar={eliminar}",
+                    arguments = listOf(navArgument("id") { type = NavType.IntType },
+                        navArgument("eliminar") { type = NavType.BoolType; defaultValue = false }),
                 ) { entrada ->
                     val id = requireNotNull(entrada.arguments).getInt("id")
                     val datos = datosActuales
@@ -632,6 +699,7 @@ private fun NavegacionPrincipal(
                         editar = { abrir(entrada, "$EDITAR_MOVIMIENTO/$id") },
                         eliminar = { eliminacion.eliminar(id, fila?.pagoId) },
                         limpiarError = eliminacion::limpiarError,
+                        confirmarAlAbrir = entrada.arguments?.getBoolean("eliminar") == true,
                     ) { volver(entrada) }
                 }
             }

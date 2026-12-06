@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelProvider
 import cl.payroutine.ui.navegacion.PayRoutineApp
 import cl.payroutine.ui.theme.PayRoutineTheme
+import cl.payroutine.ui.pantallas.SelectoresEnEspanol
 import cl.payroutine.recordatorios.ABRIR_NUEVO_MOVIMIENTO
 import cl.payroutine.recordatorios.ABRIR_PRESUPUESTO
 import cl.payroutine.recordatorios.ABRIR_PAGO
@@ -25,12 +26,14 @@ import cl.payroutine.viewmodel.RecordatoriosViewModel
 
 class MainActivity : ComponentActivity() {
     private lateinit var recordatorios: RecordatoriosViewModel
+    private var reabrirConsejoAlIniciar = true
     private var usuarioDelAviso by mutableStateOf<String?>(null)
     private var avisoDePresupuesto by mutableStateOf(false)
     private var vencimientoDelAviso by mutableStateOf<Int?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        reabrirConsejoAlIniciar = lastNonConfigurationInstance == null
         enableEdgeToEdge()
         val perfil = ViewModelProvider(this)[PerfilViewModel::class.java]
         val finanzas = ViewModelProvider(this)[FinanzasViewModel::class.java]
@@ -47,23 +50,40 @@ class MainActivity : ComponentActivity() {
         setContent {
             val tema by preferenciasTema.tema.collectAsState()
             val patronFondo by preferenciasTema.patronFondo.collectAsState()
-            PayRoutineTheme(tema, patronFondo) {
+            val mostrarConsejos by preferenciasTema.mostrarConsejos.collectAsState()
+            val tarjetaConsejo by preferenciasTema.tarjetaConsejo.collectAsState()
+            SelectoresEnEspanol { PayRoutineTheme(tema, patronFondo) {
                 PayRoutineApp(
                     perfil, finanzas, categorias, recordatorios, presupuesto, usuarioDelAviso, avisoDePresupuesto,
                     vencimientoDelAviso = vencimientoDelAviso,
                     cambiarTema = preferenciasTema::seleccionar,
                     cambiarPatronFondo = preferenciasTema::seleccionarPatron,
+                    mostrarConsejos = mostrarConsejos,
+                    cambiarVisibilidadConsejos = preferenciasTema::mostrarConsejos,
+                    tarjetaConsejo = tarjetaConsejo,
+                    descartarConsejo = preferenciasTema::descartarConsejo,
                 ) {
                     usuarioDelAviso = null
                     avisoDePresupuesto = false
                     vencimientoDelAviso = null
                 }
-            }
+            } }
         }
     }
 
     override fun onStart() {
         super.onStart()
+        if (reabrirConsejoAlIniciar) (application as PayRoutineApplication).preferenciasTema.reabrirConsejo()
+        reabrirConsejoAlIniciar = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        reabrirConsejoAlIniciar = !isChangingConfigurations
+    }
+
+    override fun onResume() {
+        super.onResume()
         recordatorios.restaurar()
     }
 

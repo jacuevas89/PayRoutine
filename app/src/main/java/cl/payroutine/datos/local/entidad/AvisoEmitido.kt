@@ -17,4 +17,5 @@ data class AvisoEmitido(
     val fecha: Long,
     val mostradoEnAndroid: Boolean,
     val leido: Boolean = false,
+    val motivoNoPublicado: String? = null,
 )

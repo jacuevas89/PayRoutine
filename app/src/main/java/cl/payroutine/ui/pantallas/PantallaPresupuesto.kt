@@ -9,6 +9,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cl.payroutine.datos.local.dao.MovimientoConCategoria
@@ -46,7 +48,8 @@ internal fun PantallaPresupuesto(
     copiar: () -> Unit,
     cambiarAutomatico: () -> Unit,
     estado: OperacionPresupuesto,
-    verExcedido: (Int) -> Unit,
+    cambiarModalidad: (ModalidadPresupuesto) -> Unit,
+    verDetalle: (Int) -> Unit,
 ) {
     var selector by rememberSaveable { mutableStateOf(false) }
     val porCategoria = gastos.groupBy { it.movimiento.categoriaId }
@@ -54,7 +57,8 @@ internal fun PantallaPresupuesto(
         Cabecera("Presupuesto mensual", accion = if (presupuesto == null) null else "Editar", alAccionar = editar)
         Cuerpo(Modifier.weight(1f)) {
             Tarjeta(Modifier.fillMaxWidth()) {
-                FilaConfiguracion("Período", mesEnPantalla(mes.atDay(1))) { selector = true }
+                SelectorMes(mesEnPantalla(mes.atDay(1)), { elegirPeriodo(mes.minusMonths(1)) },
+                    { elegirPeriodo(mes.plusMonths(1)) }, { selector = true })
             }
             when {
                 cargando -> Etiqueta("Cargando presupuesto…")
@@ -68,18 +72,20 @@ internal fun PantallaPresupuesto(
                 }
                 else -> {
                     val general = presupuesto.datos.modalidad == ModalidadPresupuesto.General
-                    val (conLimite, sinLimite) = gastos.partition {
-                        general || it.movimiento.categoriaId in presupuesto.limites ||
-                            (it.movimiento.categoriaId == null && presupuesto.sinCategoria.signum() > 0)
-                    }
+                    val (conLimite, sinLimite) = presupuesto.separarGastos(gastos)
                     val gastado = conLimite.totalGastado()
                     Tarjeta(Modifier.fillMaxWidth()) {
+                        Etiqueta("Modalidad del período")
+                        Segmentos(listOf("General", "Por categorías"), if (general) 0 else 1) { indice ->
+                            val destino = ModalidadPresupuesto.entries[indice]
+                            if (destino != presupuesto.datos.modalidad) cambiarModalidad(destino)
+                        }
                         Destacado(if (general) "Presupuesto general" else "Presupuesto total mensual")
                         if (!general) Etiqueta("Presupuesto por categorías")
                         if (presupuesto.datos.generado) Etiqueta("Generado automáticamente")
                         ResumenLimite(gastado, presupuesto.total)
                         AdvertirIngresos(presupuesto.total, presupuesto.datos.ingresoReferencia)
-                        if (general && gastado > presupuesto.total) Enlace("Ver exceso") { verExcedido(0) }
+                        BotonPrincipal("Ver detalle") { verDetalle(0) }
                     }
                     if (!general) categorias.forEach { categoria ->
                         val limite = presupuesto.limites[categoria.id] ?: return@forEach
@@ -87,12 +93,17 @@ internal fun PantallaPresupuesto(
                         Tarjeta(Modifier.fillMaxWidth()) {
                             Destacado(categoria.nombre)
                             ResumenLimite(consumo, limite.toBigDecimal())
-                            if (consumo > limite.toBigDecimal()) Enlace("Ver exceso") { verExcedido(categoria.id) }
+                            BotonPrincipal("Ver detalle", Modifier.semantics {
+                                contentDescription = "Ver detalle de ${categoria.nombre}"
+                            }) { verDetalle(categoria.id) }
                         }
                     }
                     if (!general && presupuesto.sinCategoria.signum() > 0) Tarjeta(Modifier.fillMaxWidth()) {
                         Destacado("Sin categoría")
                         ResumenLimite(porCategoria[null].orEmpty().totalGastado(), presupuesto.sinCategoria)
+                        BotonPrincipal("Ver detalle", Modifier.semantics {
+                            contentDescription = "Ver detalle de Sin categoría"
+                        }) { verDetalle(-1) }
                     }
                     if (sinLimite.isNotEmpty()) Tarjeta(Modifier.fillMaxWidth()) {
                         Destacado("Gastos sin presupuesto")
@@ -119,11 +130,12 @@ internal fun PantallaPresupuesto(
 }
 
 @Composable
-internal fun PantallaPresupuestoExcedido(
+internal fun PantallaDetallePresupuesto(
     mes: YearMonth,
     nombre: String,
-    limite: Long?,
+    limite: BigDecimal?,
     gastos: List<MovimientoConCategoria>,
+    gastosSinPresupuesto: List<MovimientoConCategoria>,
     zona: ZoneId,
     volver: () -> Unit,
     editar: () -> Unit,
@@ -134,18 +146,31 @@ internal fun PantallaPresupuestoExcedido(
         Cuerpo(Modifier.weight(1f)) {
             Etiqueta(mesEnPantalla(mes.atDay(1)))
             if (limite != null) Tarjeta(Modifier.fillMaxWidth()) {
-                Destacado(if (total > limite.toBigDecimal()) "Superaste tu presupuesto" else "Consumo del presupuesto")
-                ResumenLimite(total, limite.toBigDecimal())
+                Destacado(if (total > limite) "Superaste tu presupuesto" else "Consumo del presupuesto")
+                ResumenLimite(total, limite)
             }
-            if (gastos.isEmpty()) Etiqueta("No hay gastos en este período.")
-            gastos.forEach { gasto ->
-                val icono = aparienciaCategoria(Categoria(nombre = gasto.categoria, tipo = TipoMovimiento.Gasto))
-                FilaTarjeta(gasto.titulo(), gasto.fechaEnPantalla(zona), gasto.montoConSigno(),
-                    icono.icono, icono.color, icono.fondo)
+            if (gastos.isEmpty()) Etiqueta("No hay gastos asociados a este presupuesto.")
+            gastos.forEach { FilaGastoPresupuesto(it, zona) }
+            if (gastosSinPresupuesto.isNotEmpty()) {
+                Destacado("Sin presupuesto")
+                Etiqueta("Total: ${montoEnPantalla(gastosSinPresupuesto.totalGastado())}")
+                gastosSinPresupuesto.forEach { FilaGastoPresupuesto(it, zona) }
             }
             BotonPrincipal("Ajustar presupuesto", alPulsar = editar)
         }
     }
+}
+
+internal fun PresupuestoDelMes.separarGastos(gastos: List<MovimientoConCategoria>) = gastos.partition {
+    datos.modalidad == ModalidadPresupuesto.General || it.movimiento.categoriaId in limites ||
+        (it.movimiento.categoriaId == null && sinCategoria.signum() > 0)
+}
+
+@Composable
+private fun FilaGastoPresupuesto(gasto: MovimientoConCategoria, zona: ZoneId) {
+    val icono = aparienciaCategoria(Categoria(nombre = gasto.categoria, tipo = TipoMovimiento.Gasto))
+    FilaTarjeta(gasto.titulo(), "${gasto.categoria} · ${gasto.fechaEnPantalla(zona)}", gasto.montoConSigno(),
+        icono.icono, icono.color, icono.fondo)
 }
 
 @Composable
@@ -193,7 +218,8 @@ internal fun PantallaConfigurarPresupuesto(
             Cabecera("Configura tu presupuesto")
             Cuerpo(Modifier.weight(1f)) {
                 Tarjeta(Modifier.fillMaxWidth()) {
-                    FilaConfiguracion("Período", mesEnPantalla(mes.atDay(1))) { selector = true }
+                    SelectorMes(mesEnPantalla(mes.atDay(1)), { elegirPeriodo(mes.minusMonths(1)) },
+                        { elegirPeriodo(mes.plusMonths(1)) }, { selector = true })
                 }
                 Tarjeta(Modifier.fillMaxWidth()) {
                     BotonPrincipal("Presupuesto general", habilitado = estado != OperacionPresupuesto.Guardando) {
@@ -277,11 +303,19 @@ internal fun PantallaEditarPresupuesto(
     copiado: Boolean = false,
 ) {
     var modalidad by rememberSaveable { mutableStateOf(modalidadInicial ?: origen?.datos?.modalidad ?: ModalidadPresupuesto.General) }
-    var importe by rememberSaveable { mutableStateOf(origen?.datos?.limiteGeneral?.comoEntrada() ?: "") }
+    var importe by rememberSaveable {
+        mutableStateOf(
+            if (modalidadInicial == ModalidadPresupuesto.General && origen?.datos?.modalidad == ModalidadPresupuesto.Categorias)
+                origen.total.toPlainString()
+            else origen?.datos?.limiteGeneral?.comoEntrada().orEmpty(),
+        )
+    }
     var limites by rememberSaveable {
         mutableStateOf(HashMap(origen?.limites.orEmpty().mapValues { (_, monto) -> monto.comoEntrada() }))
     }
-    var distribuir by rememberSaveable { mutableStateOf<Long?>(null) }
+    var distribuir by rememberSaveable {
+        mutableStateOf(origen?.datos?.limiteGeneral.takeIf { modalidadInicial == ModalidadPresupuesto.Categorias })
+    }
     val suma = limites.values.mapNotNull(::leerLimite).sumarImportes()
     val general = modalidad == ModalidadPresupuesto.General
     val montos = categorias.mapNotNull { categoria ->
@@ -304,7 +338,9 @@ internal fun PantallaEditarPresupuesto(
             Segmentos(listOf("General", "Por categorías"), if (general) 0 else 1) { indice ->
                 if (guardando || (indice == 0) == general) return@Segmentos
                 if (indice == 0) {
-                    importe = suma.takeIf { it.signum() > 0 }?.toPlainString() ?: ""
+                    if (origen?.datos?.modalidad != ModalidadPresupuesto.General && suma.signum() > 0) {
+                        importe = suma.toPlainString()
+                    }
                     modalidad = ModalidadPresupuesto.General
                 } else {
                     distribuir = leerLimite(importe)
