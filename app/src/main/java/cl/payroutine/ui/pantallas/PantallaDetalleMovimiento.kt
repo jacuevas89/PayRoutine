@@ -28,9 +28,10 @@ internal fun PantallaDetalleMovimiento(
     editar: () -> Unit,
     eliminar: () -> Unit,
     limpiarError: () -> Unit,
+    confirmarAlAbrir: Boolean = false,
     volver: () -> Unit,
 ) {
-    var confirmar by rememberSaveable { mutableStateOf(false) }
+    var confirmar by rememberSaveable { mutableStateOf(confirmarAlAbrir) }
     val vinculado = fila?.pagoId != null
     val eliminando = estadoEliminacion == EstadoEliminacionMovimiento.Eliminando
     val bloqueado = eliminando || estadoEliminacion == EstadoEliminacionMovimiento.Eliminado

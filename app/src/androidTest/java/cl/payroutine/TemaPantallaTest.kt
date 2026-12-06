@@ -13,6 +13,7 @@ import cl.payroutine.datos.local.PatronFondoInicio
 import cl.payroutine.datos.local.PreferenciasTema
 import cl.payroutine.datos.local.TemaVisual
 import cl.payroutine.datos.local.entidad.Usuario
+import cl.payroutine.datos.local.entidad.ConsejoAhorro
 import cl.payroutine.ui.navegacion.NavegacionPayRoutine
 import cl.payroutine.ui.theme.AzulNoche
 import cl.payroutine.ui.theme.Fondo
@@ -29,6 +30,81 @@ import org.junit.runner.RunWith
 class TemaPantallaTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun cerrarConsejoOcultaLaTarjetaYAlReabrirMuestraOtro() {
+        val contexto = compose.activity.applicationContext
+        val nombre = "consejo-cerrado-${UUID.randomUUID()}"
+        val preferencias = PreferenciasTema(contexto, nombre)
+        val consejos = (1..4).map { ConsejoAhorro("$it", "Consejo de prueba $it", "Detalle", it) }
+        try {
+            compose.setContent {
+                val tarjeta by preferencias.tarjetaConsejo.collectAsState()
+                PayRoutineTheme {
+                    NavegacionPayRoutine(
+                        estado = EstadoPerfil(cargando = false, usuario = Usuario("prueba", "Perfil de prueba", "Prueba")),
+                        inicio = null,
+                        reintentarCarga = {},
+                        consejos = consejos,
+                        tarjetaConsejo = tarjeta,
+                        descartarConsejo = preferencias::descartarConsejo,
+                        registrar = { _, _ -> },
+                    )
+                }
+            }
+            compose.onNodeWithContentDescription("Cerrar consejo").performClick()
+            compose.onNodeWithContentDescription("Cerrar consejo").assertDoesNotExist()
+            compose.onNodeWithText("Consejos de ahorro").assertDoesNotExist()
+            val guardado = PreferenciasTema(contexto, nombre).tarjetaConsejo.value
+            assertEquals(true, guardado.oculto)
+            compose.onNodeWithText("Movimientos").performClick()
+            compose.onNodeWithText("Inicio").performClick()
+            compose.onNodeWithContentDescription("Cerrar consejo").assertDoesNotExist()
+            compose.runOnIdle { preferencias.reabrirConsejo() }
+            compose.onNodeWithContentDescription("Cerrar consejo").assertIsDisplayed()
+            val anterior = consejos.single { it.id == guardado.descartado }
+            compose.onNodeWithText(anterior.titulo).assertDoesNotExist()
+            compose.onNode(hasText("Consejo de prueba", substring = true) and hasClickAction()).performClick()
+            compose.onNodeWithText("Consejos de ahorro").assertIsDisplayed()
+        } finally {
+            contexto.deleteSharedPreferences(nombre)
+        }
+    }
+
+    @Test
+    fun tarjetaDeConsejosAbreListadoYSePuedeOcultarDeFormaPersistente() {
+        val contexto = compose.activity.applicationContext
+        val nombre = "consejos-prueba-${UUID.randomUUID()}"
+        val preferencias = PreferenciasTema(contexto, nombre)
+        try {
+            compose.setContent {
+                val mostrar by preferencias.mostrarConsejos.collectAsState()
+                PayRoutineTheme {
+                    NavegacionPayRoutine(
+                        estado = EstadoPerfil(cargando = false, usuario = Usuario("prueba", "Perfil de prueba", "Prueba")),
+                        inicio = null,
+                        reintentarCarga = {},
+                        consejos = listOf(ConsejoAhorro("prueba", "Consejo comprobable", "Detalle", 1)),
+                        mostrarConsejos = mostrar,
+                        cambiarVisibilidadConsejos = preferencias::mostrarConsejos,
+                        registrar = { _, _ -> },
+                    )
+                }
+            }
+            compose.onNode(hasText("Consejo comprobable") and hasClickAction()).performClick()
+            compose.onNodeWithText("Consejos de ahorro").assertExists()
+            compose.onNodeWithContentDescription("Volver").performClick()
+            compose.onNodeWithContentDescription("Ajustes").performClick()
+            compose.onNodeWithText("Mostrar consejos en Inicio").performScrollTo().assertIsOn().performClick()
+            compose.onNodeWithContentDescription("Volver").performClick()
+            compose.onNodeWithText("Consejo comprobable").assertDoesNotExist()
+            assertEquals(false, PreferenciasTema(contexto, nombre).mostrarConsejos.value)
+            preferencias.restablecer()
+            compose.onNodeWithText("Consejo comprobable").assertExists()
+        } finally {
+            contexto.deleteSharedPreferences(nombre)
+        }
+    }
 
     @Test
     fun ajustesAplicaAmbosTemasYConservaLaPreferenciaAlVolverALeerla() {

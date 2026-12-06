@@ -36,7 +36,7 @@ internal fun PantallaHistorialPagos(
     val pagosDelMes = remember(realizados, mes) { realizados.filter { YearMonth.from(it.fechaPago) == mes } }
     val total = remember(pagosDelMes) { pagosDelMes.sumOf { it.fila.pago.monto.toBigDecimal() } }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().deslizarHorizontal(avanzar = null, regresar = volver, protegerBordes = true)) {
         Cabecera("Historial de pagos", volver)
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
