@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
 import cl.payroutine.datos.local.entidad.Movimiento
+import cl.payroutine.datos.local.entidad.TipoMovimiento
 import kotlinx.coroutines.flow.Flow
 
 data class MovimientoConCategoria(
@@ -31,6 +32,13 @@ interface MovimientoDao {
 
     @Query("SELECT * FROM Movimiento WHERE fecha >= :desde AND fecha < :hasta")
     suspend fun obtenerEntre(desde: Long, hasta: Long): List<Movimiento>
+
+    @Query("""
+        UPDATE Movimiento
+        SET categoria_id = CASE WHEN tipo = :tipo THEN :destino ELSE NULL END
+        WHERE categoria_id = :origen
+    """)
+    suspend fun reasignarCategoria(origen: Int, destino: Int?, tipo: TipoMovimiento)
 
     @Query("""
         SELECT Movimiento.*, COALESCE(Categoria.nombre, 'Sin categoría') AS categoria, PagoPendiente.id AS pagoId

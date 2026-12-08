@@ -13,6 +13,9 @@ interface ObligacionPagoDao {
     @Query("SELECT categoria_id FROM ObligacionPago WHERE id = :id")
     suspend fun obtenerCategoria(id: Int): Int?
 
+    @Query("UPDATE ObligacionPago SET categoria_id = :destino WHERE categoria_id = :origen")
+    suspend fun reasignarCategoria(origen: Int, destino: Int?)
+
     @Query("DELETE FROM ObligacionPago")
     suspend fun eliminarTodas()
 }

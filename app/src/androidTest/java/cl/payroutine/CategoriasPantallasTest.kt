@@ -1,15 +1,21 @@
 package cl.payroutine
 
+import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cl.payroutine.datos.local.BaseDatosPayRoutine
+import cl.payroutine.datos.local.entidad.IconoCategoria
 import cl.payroutine.datos.local.entidad.Movimiento
 import cl.payroutine.datos.local.entidad.TipoMovimiento
 import cl.payroutine.datos.local.entidad.Usuario
@@ -17,17 +23,23 @@ import cl.payroutine.datos.repositorio.RepositorioFinanzas
 import cl.payroutine.ui.navegacion.NavegacionPayRoutine
 import cl.payroutine.ui.pantallas.PantallaNuevoMovimiento
 import cl.payroutine.ui.theme.PayRoutineTheme
+import cl.payroutine.viewmodel.CategoriasViewModel
 import cl.payroutine.viewmodel.EstadoCategorias
 import cl.payroutine.viewmodel.EstadoPerfil
 import cl.payroutine.viewmodel.FechaLocal
 import cl.payroutine.viewmodel.calcularInicio
+import cl.payroutine.viewmodel.observarInicio
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Date
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -40,6 +52,7 @@ class CategoriasPantallasTest {
 
     private lateinit var base: BaseDatosPayRoutine
     private lateinit var repositorio: RepositorioFinanzas
+    private val almacen = ViewModelStore()
 
     @Before
     fun preparar() = runBlocking {
@@ -51,6 +64,7 @@ class CategoriasPantallasTest {
 
     @After
     fun cerrar() {
+        almacen.clear()
         base.close()
     }
 
@@ -79,9 +93,10 @@ class CategoriasPantallasTest {
 
         val gasto = runBlocking {
             val alimentacion = repositorio.observarCategorias().first().single { it.nombre == "Alimentación" }
-            val movimiento = Movimiento(tipo = TipoMovimiento.Gasto, monto = 5000L, fecha = Date(0), categoriaId = alimentacion.id)
-            val id = repositorio.insertar(movimiento).toInt()
-            movimiento.copy(id = id)
+            val historico = Movimiento(tipo = TipoMovimiento.Gasto, monto = 5000L, fecha = Date(0), categoriaId = alimentacion.id)
+            repositorio.insertar(historico)
+            val esteMes = historico.copy(fecha = Date.from(LocalDate.of(2026, 11, 20).atStartOfDay(ZoneOffset.UTC).toInstant()))
+            esteMes.copy(id = repositorio.insertar(esteMes).toInt())
         }
         esperarTexto("1 movimiento")
         compose.onAllNodesWithText("0 movimientos").assertCountEquals(9)
@@ -127,7 +142,81 @@ class CategoriasPantallasTest {
         compose.onNodeWithText("Sueldo").assertDoesNotExist()
     }
 
-    private fun observarEstados() = repositorio.observarCategoriasConUso().map {
+    @Test
+    fun deslizarMuestraLasAccionesEnOrdenYPermiteEditarYEliminar() {
+        val alimentacion = runBlocking {
+            val categoria = repositorio.observarCategorias().first().single { it.nombre == "Alimentación" }
+            repositorio.insertar(Movimiento(tipo = TipoMovimiento.Gasto, monto = 5000L, fecha = Date(),
+                categoriaId = categoria.id, nombre = "Compra QA"))
+            categoria
+        }
+        val categorias = ViewModelProvider(almacen, viewModelFactory {
+            initializer { CategoriasViewModel(compose.activity.applicationContext as Application, repositorio) }
+        })[CategoriasViewModel::class.java]
+        val usuario = Usuario("categorias-prueba", "María Pérez", "Mari")
+        val datos = repositorio.observarInicio(flowOf(FechaLocal(LocalDate.now(), ZoneId.systemDefault())))
+        compose.setContent {
+            val estado by categorias.estado.collectAsState()
+            val inicio by datos.collectAsState(null)
+            PayRoutineTheme {
+                NavegacionPayRoutine(
+                    EstadoPerfil(cargando = false, usuario = usuario), inicio, {},
+                    categorias = estado,
+                    aplicarCambioCategoria = categorias::aplicar,
+                    limpiarOperacionCategoria = categorias::limpiarOperacion,
+                    registrar = { _, _ -> },
+                )
+            }
+        }
+        compose.onNodeWithText("Movimientos").performClick()
+        esperarTexto("Compra QA")
+        compose.onNodeWithText("Categoría").performClick()
+        compose.onNodeWithText("Alimentación · Gasto").performClick()
+        esperarTexto("Compra QA")
+        compose.onNodeWithText("Inicio").performClick()
+        compose.onNodeWithContentDescription("Ajustes").performClick()
+        compose.onNodeWithText("Categorías").performClick()
+        esperarTexto("Alimentación")
+
+        compose.onNodeWithText("Alimentación").performScrollTo().performTouchInput { swipeRight() }
+        val editar = compose.onNodeWithText("Editar")
+        val eliminar = compose.onNodeWithText("Eliminar")
+        assertTrue(eliminar.getUnclippedBoundsInRoot().left < editar.getUnclippedBoundsInRoot().left)
+        editar.performClick()
+        compose.onNodeWithText("Icono · Automático").performClick()
+        compose.onNodeWithText("Etiqueta").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Nombre de la categoría")).performTextReplacement("Despensa QA")
+        compose.onNodeWithText("Guardar categoría").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Editar categoría").fetchSemanticsNodes().isEmpty() }
+        esperarTexto("Despensa QA")
+        assertEquals(alimentacion.copy(nombre = "Despensa QA", icono = IconoCategoria.Etiqueta),
+            runBlocking { repositorio.observarCategorias().first().single { it.id == alimentacion.id } })
+
+        val despensa = compose.onNodeWithText("Despensa QA")
+        despensa.performScrollTo().performTouchInput { swipeRight() }
+        eliminar.performClick()
+        compose.onNodeWithText("Eliminar categoría").assertIsDisplayed()
+        compose.onNodeWithText("Sin categoría").assertIsDisplayed()
+        compose.onNodeWithText("Cancelar").performClick()
+        despensa.assertExists()
+        assertEquals(alimentacion.id, runBlocking { repositorio.observarMovimientos().first().single().categoriaId })
+
+        despensa.performTouchInput { swipeRight() }
+        eliminar.performClick()
+        eliminar.performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Eliminar categoría").fetchSemanticsNodes().isEmpty() }
+        despensa.assertDoesNotExist()
+        assertNull(runBlocking { repositorio.observarMovimientos().first().single().categoriaId })
+
+        compose.onNodeWithContentDescription("Volver").performClick()
+        compose.onNodeWithContentDescription("Volver").performClick()
+        compose.onNodeWithText("Movimientos").performClick()
+        esperarTexto("Compra QA")
+        compose.onNodeWithText("Categoría").assertExists()
+        compose.onNodeWithText("Sin categoría ·", substring = true).assertExists()
+    }
+
+    private fun observarEstados() = repositorio.observarCategoriasConUso(YearMonth.of(2026, 11), ZoneOffset.UTC).map {
         EstadoCategorias(cargando = false, categorias = it)
     }
 

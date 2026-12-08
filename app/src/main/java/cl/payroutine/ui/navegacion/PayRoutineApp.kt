@@ -49,6 +49,7 @@ import cl.payroutine.ui.pantallas.*
 import cl.payroutine.ui.theme.*
 import cl.payroutine.viewmodel.DatosInicio
 import cl.payroutine.viewmodel.CategoriasViewModel
+import cl.payroutine.viewmodel.CambioCategoria
 import cl.payroutine.viewmodel.EliminarMovimientoViewModel
 import cl.payroutine.viewmodel.EstadoCategorias
 import cl.payroutine.viewmodel.EstadoBorrado
@@ -126,8 +127,8 @@ internal fun PayRoutineApp(
         reintentarCarga = perfil::reintentarCarga,
         categorias = estadoCategorias,
         reintentarCategorias = categorias::reintentarCarga,
-        crearCategoria = categorias::crearCategoria,
-        limpiarCreacionCategoria = categorias::limpiarCreacion,
+        aplicarCambioCategoria = categorias::aplicar,
+        limpiarOperacionCategoria = categorias::limpiarOperacion,
         prepararEdicion = perfil::prepararEdicion,
         guardarEdicion = perfil::guardarEdicion,
         eliminarDatos = perfil::eliminarTodosLosDatos,
@@ -162,8 +163,8 @@ internal fun NavegacionPayRoutine(
     guardarEdicion: (String, String) -> Unit = { _, _ -> },
     eliminarDatos: () -> Unit = {},
     limpiarErrorBorrado: () -> Unit = {},
-    crearCategoria: (String, TipoMovimiento) -> Unit = { _, _ -> },
-    limpiarCreacionCategoria: () -> Unit = {},
+    aplicarCambioCategoria: (CambioCategoria) -> Unit = {},
+    limpiarOperacionCategoria: () -> Unit = {},
     estadoPagos: EstadoPagos = EstadoPagos(),
     reintentarPagos: () -> Unit = {},
     recordatorios: RecordatoriosViewModel? = null,
@@ -225,7 +226,7 @@ internal fun NavegacionPayRoutine(
             NavegacionPrincipal(
                 usuario, inicio, consejos, estado.edicion, estado.borrado,
                 prepararEdicion, guardarEdicion, eliminarDatos, limpiarErrorBorrado,
-                categorias, reintentarCategorias, crearCategoria, limpiarCreacionCategoria,
+                categorias, reintentarCategorias, aplicarCambioCategoria, limpiarOperacionCategoria,
                 estadoPagos, reintentarPagos,
                 recordatorios, presupuesto, preferencias, usuarioDelAviso, avisoDePresupuesto,
                 vencimientoDelAviso = vencimientoDelAviso,
@@ -254,8 +255,8 @@ private fun NavegacionPrincipal(
     limpiarErrorBorrado: () -> Unit,
     categorias: EstadoCategorias,
     reintentarCategorias: () -> Unit,
-    crearCategoria: (String, TipoMovimiento) -> Unit,
-    limpiarCreacionCategoria: () -> Unit,
+    aplicarCambioCategoria: (CambioCategoria) -> Unit,
+    limpiarOperacionCategoria: () -> Unit,
     estadoPagos: EstadoPagos,
     reintentarPagos: () -> Unit,
     recordatorios: RecordatoriosViewModel?,
@@ -620,7 +621,7 @@ private fun NavegacionPrincipal(
                 }
                 composable(CATEGORIAS) { origen ->
                     PantallaCategorias(
-                        categoriasActuales, reintentarCategorias, crearCategoria, limpiarCreacionCategoria,
+                        categoriasActuales, reintentarCategorias, aplicarCambioCategoria, limpiarOperacionCategoria,
                     ) { volver(origen) }
                 }
                 composable(CONSEJOS_AHORRO) { origen -> PantallaConsejosAhorro(consejosActuales) { volver(origen) } }

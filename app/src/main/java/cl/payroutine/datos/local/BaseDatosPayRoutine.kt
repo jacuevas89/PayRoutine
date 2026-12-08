@@ -20,6 +20,7 @@ import cl.payroutine.datos.local.dao.RecordatorioMovimientoDao
 import cl.payroutine.datos.local.dao.RecordatorioPagoDao
 import cl.payroutine.datos.local.dao.UsuarioDao
 import cl.payroutine.datos.local.entidad.Categoria
+import cl.payroutine.datos.local.entidad.CatalogoCategorias
 import cl.payroutine.datos.local.entidad.AvisoEmitido
 import cl.payroutine.datos.local.entidad.ConsejoAhorro
 import cl.payroutine.datos.local.entidad.Movimiento
@@ -35,12 +36,12 @@ import cl.payroutine.datos.local.entidad.Usuario
 
 @Database(
     entities = [
-        Categoria::class, Movimiento::class, Presupuesto::class,
+        Categoria::class, CatalogoCategorias::class, Movimiento::class, Presupuesto::class,
         PagoPendiente::class, Usuario::class, RecordatorioMovimiento::class,
         PresupuestoMensual::class, PreferenciasPresupuesto::class, ObligacionPago::class,
         ConfiguracionAvisoPago::class, RecordatorioPago::class, ConsejoAhorro::class, AvisoEmitido::class,
     ],
-    version = 11,
+    version = 12,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = MigracionCategoriasPredefinidas::class),
@@ -48,6 +49,7 @@ import cl.payroutine.datos.local.entidad.Usuario
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 8, to = 9),
         AutoMigration(from = 10, to = 11),
+        AutoMigration(from = 11, to = 12),
     ],
 )
 @TypeConverters(ConvertidoresRoom::class)

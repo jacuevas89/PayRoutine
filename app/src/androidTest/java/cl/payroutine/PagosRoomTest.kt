@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cl.payroutine.datos.local.BaseDatosPayRoutine
+import cl.payroutine.datos.local.entidad.IconoCategoria
 import cl.payroutine.datos.local.entidad.PagoPendiente
 import cl.payroutine.datos.local.entidad.TipoMovimiento
 import cl.payroutine.datos.repositorio.AjusteCuota
@@ -269,7 +270,7 @@ class PagosRoomTest {
                 val pendiente = repositorio.observarPagosPendientes().first().single()
                 assertEquals("Pendiente anterior", pendiente.pago.descripcion)
                 assertNull(pendiente.nombreCategoria)
-                assertEquals(11, base.openHelper.readableDatabase.version)
+                assertEquals(12, base.openHelper.readableDatabase.version)
             } finally {
                 base.close()
             }
@@ -299,7 +300,7 @@ class PagosRoomTest {
             try {
                 val repositorio = RepositorioFinanzas(base)
                 val cuotas = repositorio.observarPagosConCategoria().first()
-                assertEquals(11, base.openHelper.readableDatabase.version)
+                assertEquals(12, base.openHelper.readableDatabase.version)
                 assertEquals(listOf(8, 8), cuotas.map { it.pago.obligacionId })
                 assertEquals(listOf(true, false), cuotas.map { it.pago.pagado })
                 assertEquals("Computación", cuotas.first().nombreObligacion)
@@ -327,7 +328,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(11, base.openHelper.readableDatabase.version)
+                assertEquals(12, base.openHelper.readableDatabase.version)
                 assertEquals("recordatorio", repositorio.obtenerRecordatorio()?.programacionId)
                 assertTrue(repositorio.existePresupuesto(YearMonth.of(2026, 11)))
                 val pago = repositorio.observarPagos().first().single()
@@ -355,7 +356,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(11, base.openHelper.readableDatabase.version)
+                assertEquals(12, base.openHelper.readableDatabase.version)
                 val anterior = repositorio.observarPagos().first().first()
                 assertTrue(anterior.pagado)
                 assertNull(anterior.movimientoId)
@@ -385,7 +386,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(11, base.openHelper.readableDatabase.version)
+                assertEquals(12, base.openHelper.readableDatabase.version)
                 assertEquals(17, repositorio.observarPagos().first().single().movimientoId)
                 assertEquals(7, repositorio.observarMovimientosConCategoria().first().single().pagoId)
                 assertTrue(repositorio.observarConfiguracionesAvisosPago("perfil-v8").first().isEmpty())
@@ -436,6 +437,41 @@ class PagosRoomTest {
                 repositorio.eliminarTodosLosDatos()
                 assertEquals(4, repositorio.observarConsejos().first().size)
                 assertTrue(repositorio.observarConfiguracionesAvisosPago("perfil-v9").first().isEmpty())
+            } finally {
+                base.close()
+            }
+        } finally {
+            contexto.deleteDatabase(nombre)
+        }
+        Unit
+    }
+
+    @Test
+    fun migraVersionOnceYConservaReferenciasAlEditarCategoria() = runBlocking {
+        val nombre = "categorias-v11-${UUID.randomUUID()}.db"
+        try {
+            prepararBaseAnterior(nombre, 11) {
+                execSQL("INSERT INTO Categoria VALUES (42, 'Servicios', 'Gasto', 1)")
+                execSQL("INSERT INTO Movimiento (id, tipo, monto, fecha, categoria_id, nombre) VALUES (17, 'Gasto', 12000, 0, 42, 'Equipo')")
+                execSQL("INSERT INTO Presupuesto (id, categoria_id, monto_presupuestado, mes, anio) VALUES (3, 42, 20000, 12, 2026)")
+                execSQL("INSERT INTO ObligacionPago VALUES (8, 'Equipo', 42)")
+                execSQL("INSERT INTO PagoPendiente VALUES (7, 'Equipo', 12000, 0, 0, NULL, NULL, 1, 8, 17)")
+            }
+            val base = BaseDatosPayRoutine.crear(contexto, nombre)
+            try {
+                val repositorio = RepositorioFinanzas(base)
+                assertEquals(12, base.openHelper.readableDatabase.version)
+                val categoria = repositorio.observarCategorias().first().single()
+                assertNull(categoria.icono)
+                repositorio.prepararCategoriasIniciales()
+                assertTrue(repositorio.editarCategoria(categoria.id, "Equipo y servicios", TipoMovimiento.Gasto, IconoCategoria.Servicios, null))
+                repositorio.prepararCategoriasIniciales()
+                val editada = repositorio.observarCategorias().first().single { it.id == categoria.id }
+                assertEquals(categoria.copy(nombre = "Equipo y servicios", icono = IconoCategoria.Servicios), editada)
+                assertTrue(repositorio.observarCategorias().first().none { it.nombre == "Servicios" })
+                assertEquals(7, repositorio.observarMovimientosConCategoria().first().single().pagoId)
+                assertEquals(42, repositorio.observarPresupuestos().first().single().categoriaId)
+                assertEquals("Equipo y servicios", repositorio.observarPagosConCategoria().first().single().nombreCategoria)
             } finally {
                 base.close()
             }

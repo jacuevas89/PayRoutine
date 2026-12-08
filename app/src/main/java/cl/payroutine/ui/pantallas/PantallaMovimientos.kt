@@ -51,13 +51,14 @@ internal fun PantallaMovimientos(
         estadoCategorias.categorias.map { it.categoria }.filter { tipo == null || it.tipo == tipo }
     }
     val categoria = categorias.find { it.id == categoriaId }
-    val filtro = FiltroMovimientos(tipo, categoriaId, desdeMillis?.let(::diaDelCalendario), hastaMillis?.let(::diaDelCalendario))
+    val categoriaAplicada = if (estadoCategorias.cargando || estadoCategorias.errorCarga) categoriaId else categoria?.id
+    val filtro = FiltroMovimientos(tipo, categoriaAplicada, desdeMillis?.let(::diaDelCalendario), hastaMillis?.let(::diaDelCalendario))
     val filas = remember(datos?.movimientos, datos?.fecha?.zona, filtro) {
         datos?.let { filtro.aplicar(it.movimientos, it.fecha.zona) }
             .orEmpty().sortedWith(compareByDescending<MovimientoConCategoria> { it.movimiento.fecha.time }
                 .thenByDescending { it.movimiento.id })
     }
-    var pagina by rememberSaveable(tipo, categoriaId, desdeMillis, hastaMillis) { mutableStateOf(0) }
+    var pagina by rememberSaveable(tipo, categoriaAplicada, desdeMillis, hastaMillis) { mutableStateOf(0) }
     val ultimaPagina = ((filas.size - 1).coerceAtLeast(0)) / MOVIMIENTOS_POR_PAGINA
     val paginaVisible = pagina.coerceAtMost(ultimaPagina)
     val grupos = remember(filas, paginaVisible, datos?.fecha?.zona) {
@@ -66,6 +67,9 @@ internal fun PantallaMovimientos(
         }
     }
     val lista = rememberLazyListState()
+    LaunchedEffect(categoriaId, categoriaAplicada) {
+        if (categoriaId != categoriaAplicada) categoriaId = categoriaAplicada
+    }
     LaunchedEffect(ultimaPagina, datos != null) { if (datos != null && pagina != paginaVisible) pagina = paginaVisible }
     LaunchedEffect(filtro, paginaVisible) { lista.scrollToItem(0) }
 

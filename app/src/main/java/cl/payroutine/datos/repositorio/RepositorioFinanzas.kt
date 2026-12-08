@@ -2,10 +2,10 @@ package cl.payroutine.datos.repositorio
 
 import androidx.room.withTransaction
 import cl.payroutine.datos.local.BaseDatosPayRoutine
-import cl.payroutine.datos.local.categoriasPredefinidas
 import cl.payroutine.datos.local.consejosPredefinidos
 import cl.payroutine.datos.local.repartirPesos
 import cl.payroutine.datos.local.entidad.Categoria
+import cl.payroutine.datos.local.entidad.IconoCategoria
 import cl.payroutine.datos.local.entidad.AvisoEmitido
 import cl.payroutine.datos.local.entidad.Movimiento
 import cl.payroutine.datos.local.entidad.ObligacionPago
@@ -66,7 +66,7 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
     suspend fun registrarUsuario(nombreCompleto: String, apodo: String) {
         require(nombreCompleto.isNotBlank() && apodo.isNotBlank())
         baseDatos.withTransaction {
-            cargarCategoriasPredefinidas()
+            prepararCategoriasIniciales()
             prepararConsejos()
             val nuevoUsuario = !usuarioDao.existe()
             usuarioDao.registrarSiFalta(nombreCompleto.trim(), apodo.trim())
@@ -85,19 +85,64 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
     }
 
     fun observarCategorias() = categoriaDao.observarTodos()
-    fun observarCategoriasConUso() = categoriaDao.observarConUso()
+    fun observarCategoriasConUso(mes: YearMonth = YearMonth.now(), zona: ZoneId = ZoneId.systemDefault()) =
+        categoriaDao.observarConUso(
+            mes.atDay(1).atStartOfDay(zona).toInstant().toEpochMilli(),
+            mes.plusMonths(1).atDay(1).atStartOfDay(zona).toInstant().toEpochMilli(),
+        )
+
     suspend fun prepararCategoriasIniciales() = categoriaDao.prepararIniciales()
 
     /** Devuelve false si el nombre ya está en uso en este tipo de categoría. */
     suspend fun crearCategoriaPersonalizada(nombre: String, tipo: TipoMovimiento): Boolean = baseDatos.withTransaction {
         require(nombre.isNotBlank())
-        val clave = normalizarNombreCategoria(nombre)
-        val reservado = categoriasPredefinidas[tipo].orEmpty().any { normalizarNombreCategoria(it) == clave }
-        if (reservado || categoriaDao.obtenerTodos().any { it.tipo == tipo && normalizarNombreCategoria(it.nombre) == clave }) {
-            return@withTransaction false
-        }
+        prepararCategoriasIniciales()
+        if (nombreCategoriaEnUso(nombre, tipo)) return@withTransaction false
         categoriaDao.insertar(Categoria(nombre = nombre.trim(), tipo = tipo, esPredefinida = false))
         true
+    }
+
+    internal suspend fun editarCategoria(
+        id: Int,
+        nombre: String,
+        tipo: TipoMovimiento,
+        icono: IconoCategoria?,
+        destinoId: Int?,
+    ): Boolean = baseDatos.withTransaction {
+        require(nombre.isNotBlank())
+        val categoria = buscarCategoriaParaModificar(id)
+        val cambiaTipo = tipo != categoria.tipo
+        val cambiaNombre = normalizarNombreCategoria(nombre) != normalizarNombreCategoria(categoria.nombre)
+        if ((cambiaTipo || cambiaNombre) && nombreCategoriaEnUso(nombre, tipo, id)) return@withTransaction false
+        if (cambiaTipo) reasignarUsosCategoria(categoria, destinoId)
+        categoriaDao.actualizar(categoria.copy(nombre = nombre.trim(), tipo = tipo, icono = icono))
+        true
+    }
+
+    internal suspend fun eliminarCategoria(id: Int, destinoId: Int?) = baseDatos.withTransaction {
+        val categoria = buscarCategoriaParaModificar(id)
+        reasignarUsosCategoria(categoria, destinoId)
+        categoriaDao.eliminar(categoria)
+    }
+
+    private suspend fun buscarCategoriaParaModificar(id: Int): Categoria =
+        requireNotNull(categoriaDao.buscarPorId(id)) { "La categoría ya no está disponible." }
+
+    private suspend fun nombreCategoriaEnUso(nombre: String, tipo: TipoMovimiento, exceptuarId: Int? = null): Boolean {
+        val clave = normalizarNombreCategoria(nombre)
+        return categoriaDao.obtenerTodos().any {
+            it.id != exceptuarId && it.tipo == tipo && normalizarNombreCategoria(it.nombre) == clave
+        }
+    }
+
+    private suspend fun reasignarUsosCategoria(categoria: Categoria, destinoId: Int?) {
+        require(
+            destinoId == null ||
+                (destinoId != categoria.id && categoriaDao.buscarPorId(destinoId)?.tipo == categoria.tipo),
+        ) { "Elige una categoría disponible del mismo tipo." }
+        movimientoDao.reasignarCategoria(categoria.id, destinoId, categoria.tipo)
+        obligacionPagoDao.reasignarCategoria(categoria.id, destinoId.takeIf { categoria.tipo == TipoMovimiento.Gasto })
+        presupuestoDao.desvincularCategoria(categoria.id)
     }
 
     fun observarMovimientos() = movimientoDao.observarTodos()
@@ -382,14 +427,9 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
         movimientoDao.eliminarTodos()
         presupuestoDao.eliminarTodos()
         mensualDao.eliminarTodos()
-        categoriaDao.eliminarPersonalizadas()
-        cargarCategoriasPredefinidas()
+        categoriaDao.restaurarIniciales()
         prepararConsejos()
         usuarioDao.eliminarTodos()
-    }
-
-    private suspend fun cargarCategoriasPredefinidas() {
-        categoriaDao.prepararIniciales()
     }
 
     suspend fun registrarMovimiento(datos: NuevoMovimiento): Long = baseDatos.withTransaction {
