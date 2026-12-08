@@ -48,7 +48,7 @@ class PagosRoomTest {
             val categorias = repositorio.observarCategorias().first().filter { it.tipo == TipoMovimiento.Gasto }
             val hoy = LocalDate.now()
             val fechaPago = hoy.minusDays(1)
-            val luz = repositorio.registrarPagoUnico(NuevoPagoUnico("Luz", 19000, hoy, categorias[0].id)).toInt()
+            val luz = repositorio.registrarPagoUnico(NuevoPagoUnico("Luz", 19000, hoy, null)).toInt()
             val agua = repositorio.registrarPagoUnico(NuevoPagoUnico("Agua", 11000, hoy.plusDays(1), categorias[1].id)).toInt()
             val seleccion = listOf(luz, agua, luz)
 
@@ -60,6 +60,7 @@ class PagosRoomTest {
             val gastoLuz = gastos.getValue(luz).movimiento
             val gastoAgua = gastos.getValue(agua).movimiento
             assertEquals(19000L, gastoLuz.monto)
+            assertNull(gastoLuz.categoriaId)
             assertEquals(categorias[1].id, gastoAgua.categoriaId)
             assertEquals(TipoMovimiento.Gasto, gastoAgua.tipo)
             assertEquals(fechaPago, gastoLuz.fecha.toInstant().atZone(ZoneId.systemDefault()).toLocalDate())
@@ -107,17 +108,42 @@ class PagosRoomTest {
             val categoria = repositorio.observarCategorias().first().first { it.tipo == TipoMovimiento.Gasto }
             val hoy = LocalDate.now()
             val valido = repositorio.registrarPagoUnico(NuevoPagoUnico("Internet", 12000, hoy, categoria.id)).toInt()
-            val sinCategoria = repositorio.insertar(
-                PagoPendiente(descripcion = "Anterior", monto = 2000L, fechaVencimiento = Date(0), esCuota = false, pagado = false),
+            val invalido = repositorio.insertar(
+                PagoPendiente(descripcion = "Anterior", monto = -2000L, fechaVencimiento = Date(0), esCuota = false, pagado = false),
             ).toInt()
             assertThrows(IllegalArgumentException::class.java) {
-                runBlocking { repositorio.pagarVencimientos(listOf(valido, sinCategoria), hoy, "") }
+                runBlocking { repositorio.pagarVencimientos(listOf(valido, invalido), hoy, "") }
             }
             assertThrows(IllegalArgumentException::class.java) {
                 runBlocking { repositorio.pagarVencimientos(listOf(valido), hoy.plusDays(1), "") }
             }
             assertTrue(repositorio.observarMovimientos().first().isEmpty())
             assertEquals(2, repositorio.observarPagosPendientes().first().size)
+        } finally {
+            base.close()
+        }
+    }
+
+    @Test
+    fun registraYPagaCuotasSinCategoriaConUnGastoPorVencimiento() = runBlocking {
+        val base = Room.inMemoryDatabaseBuilder(contexto, BaseDatosPayRoutine::class.java).build()
+        try {
+            val repositorio = RepositorioFinanzas(base)
+            val hoy = LocalDate.now()
+            val cronograma = generarCronogramaCuotas(10000, 2, hoy, PeriodicidadCuotas.Mensual, AjusteCuota.Ultima)
+            repositorio.registrarDeuda(NuevaDeudaEnCuotas("Crédito", 10000, null, 0, cronograma))
+
+            val vencimientos = repositorio.observarPagosPendientes().first()
+            assertEquals(2, vencimientos.size)
+            assertTrue(vencimientos.all { it.nombreCategoria == null && it.pago.esCuota })
+            val ids = vencimientos.map { it.pago.id }
+            repositorio.pagarVencimientos(ids, hoy, "")
+
+            val gastos = repositorio.observarMovimientosConCategoria().first()
+            assertEquals(ids.toSet(), gastos.map { it.pagoId }.toSet())
+            assertEquals(10000L, gastos.sumOf { it.movimiento.monto })
+            assertTrue(gastos.all { it.movimiento.categoriaId == null && it.categoria == "Sin categoría" })
+            assertTrue(repositorio.observarPagosPendientes().first().isEmpty())
         } finally {
             base.close()
         }

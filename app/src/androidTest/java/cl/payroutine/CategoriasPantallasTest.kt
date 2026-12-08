@@ -92,6 +92,14 @@ class CategoriasPantallasTest {
         compose.onAllNodesWithText("0 movimientos").assertCountEquals(6)
         compose.onNodeWithText("Sueldo").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Alimentación").assertDoesNotExist()
+        val ingresos = listOf("Arriendos", "Freelance", "Otros ingresos", "Pensiones", "Sueldo", "Ventas")
+        ingresos.forEach { compose.onAllNodesWithText(it).assertCountEquals(1) }
+        runBlocking { repositorio.crearCategoriaPersonalizada("Más", TipoMovimiento.Ingreso) }
+        esperarTexto("Más")
+        compose.onNodeWithContentDescription("Volver").performClick()
+        compose.onNodeWithText("Categorías").performClick()
+        compose.onNodeWithText("Ingresos").performScrollTo().performClick()
+        (ingresos + "Más").forEach { compose.onAllNodesWithText(it).assertCountEquals(1) }
         compose.onNodeWithContentDescription("Volver").performClick()
         compose.onNodeWithText("Mari").assertIsDisplayed()
     }
@@ -105,14 +113,15 @@ class CategoriasPantallasTest {
             PayRoutineTheme { PantallaNuevoMovimiento(estado, {}) {} }
         }
         esperarTexto("Alimentación")
-        compose.onNodeWithText("Alimentación").assertIsSelected()
+        compose.onNodeWithText("Alimentación").assertIsNotSelected()
         compose.onNodeWithText("Mascotas").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithText("Ingreso").performScrollTo().performClick()
         compose.onNodeWithText("Mascotas").assertDoesNotExist()
         compose.onNodeWithText("Sueldo").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("Sueldo").performClick().assertIsNotSelected()
         restauracion.emulateSavedInstanceStateRestore()
         esperarTexto("Sueldo")
-        compose.onNodeWithText("Sueldo").assertIsSelected()
+        compose.onNodeWithText("Sueldo").assertIsNotSelected()
         compose.onNodeWithText("Gasto").performScrollTo().performClick()
         compose.onNodeWithText("Mascotas").assertIsSelected()
         compose.onNodeWithText("Sueldo").assertDoesNotExist()

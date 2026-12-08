@@ -36,7 +36,6 @@ internal fun PantallaCronogramaCuotas(
     cuotas: List<CuotaEditable>,
     montoTotal: Long,
     cuotasPagadas: Int,
-    categoriaDisponible: Boolean,
     estado: EstadoRegistroPago,
     cambiarCuota: (Int, CuotaEditable) -> Unit,
     guardar: (List<CuotaProgramada>) -> Unit,
@@ -111,14 +110,13 @@ internal fun PantallaCronogramaCuotas(
         val error = when {
             !totalCorrecto -> "La suma de las cuotas debe coincidir con el monto total."
             !fechasOrdenadas -> "Ordena las fechas de la primera a la última cuota."
-            !categoriaDisponible -> "Vuelve al formulario para seleccionar la categoría."
             else -> estado.error
         }
         error?.let { Etiqueta(it, RojoGasto, Modifier.padding(horizontal = 16.dp)) }
         BotonPrincipal(
             if (estado.guardando) "Guardando…" else "Guardar deuda",
             modifier = Modifier.padding(16.dp),
-            habilitado = !bloqueado && totalCorrecto && fechasOrdenadas && categoriaDisponible,
+            habilitado = !bloqueado && totalCorrecto && fechasOrdenadas,
         ) {
             cerrarTeclado()
             guardar(cuotas.mapIndexed { i, cuota -> CuotaProgramada(cuota.vencimiento, requireNotNull(importes[i].valor)) })

@@ -39,8 +39,7 @@ internal fun DialogoConfirmarPagos(
     val fecha = LocalDate.ofEpochDay(dia)
     val total = vencimientos.sumOf { it.pago.monto.toBigDecimal() }
     val bloqueado = estado.guardando || estado.completada
-    val disponibles = vencimientos.isNotEmpty() &&
-        vencimientos.all { !it.pago.pagado && it.nombreCategoria != null }
+    val disponibles = vencimientos.isNotEmpty() && vencimientos.none { it.pago.pagado }
 
     AlertDialog(
         onDismissRequest = { if (!bloqueado) cerrar() },
@@ -53,7 +52,7 @@ internal fun DialogoConfirmarPagos(
                         Column(Modifier.weight(1f)) {
                             Destacado(fila.pago.descripcion)
                             Etiqueta("Vence el ${fechaEnPantalla(vencimiento)}")
-                            fila.nombreCategoria?.let { Etiqueta(it) }
+                            Etiqueta(fila.nombreCategoria ?: "Sin categoría")
                         }
                         Destacado(montoEnPantalla(fila.pago.monto))
                     }

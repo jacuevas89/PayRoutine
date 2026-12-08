@@ -70,13 +70,11 @@ internal fun PantallaNuevoPago(
     var mostrarEditorAviso by rememberSaveable { mutableStateOf(false) }
     var mostrarPermisos by rememberSaveable { mutableStateOf(false) }
     val categorias = estadoCategorias.categorias.map { it.categoria }.filter { it.tipo == TipoMovimiento.Gasto }
-    val categoria = categorias.firstOrNull { it.id == categoriaId }
     val fecha = fechaDia?.let(LocalDate::ofEpochDay)
     val montoValidado = validarMontoMovimiento(monto)
     val montoTotal = montoValidado.valor
     val cantidad = cantidadTexto.trim().toIntOrNull()
     val pagadas = pagadasTexto.trim().toIntOrNull()
-    val categoriaDisponible = !estadoCategorias.cargando && !estadoCategorias.errorCarga && categoria != null
     val bloqueado = estadoRegistro.guardando || estadoRegistro.idGuardado != null
     val foco = LocalFocusManager.current
     val teclado = LocalSoftwareKeyboardController.current
@@ -126,13 +124,10 @@ internal fun PantallaNuevoPago(
             cuotas = cronograma,
             montoTotal = montoTotal,
             cuotasPagadas = pagadas,
-            categoriaDisponible = categoriaDisponible,
             estado = estadoRegistro,
             cambiarCuota = { i, cuota -> cronograma = cronograma.toMutableList().apply { this[i] = cuota } },
             guardar = { cuotas ->
-                if (categoriaDisponible) {
-                    deudaPorGuardar = NuevaDeudaEnCuotas(nombre, montoTotal, categoria.id, pagadas, ArrayList(cuotas))
-                }
+                deudaPorGuardar = NuevaDeudaEnCuotas(nombre, montoTotal, categoriaId, pagadas, ArrayList(cuotas))
             },
             volver = { mostrarCronograma = false },
         )
@@ -209,28 +204,26 @@ internal fun PantallaNuevoPago(
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Etiqueta("Categoría de gasto")
+                Etiqueta("Categoría de gasto (opcional)")
                 when {
                     estadoCategorias.cargando -> Etiqueta("Cargando categorías…")
                     estadoCategorias.errorCarga -> {
                         Etiqueta("No se pudieron cargar las categorías.")
                         BotonPrincipal("Reintentar", alPulsar = reintentarCategorias)
                     }
-                    categorias.isEmpty() -> Etiqueta("No hay categorías de gasto disponibles.")
+                    categorias.isEmpty() -> Etiqueta("Sin categoría")
                     else -> FlowRow(
                         modifier = Modifier.selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         categorias.forEach { opcion ->
-                            Pildora(opcion.nombre, activa = opcion.id == categoriaId, habilitada = !bloqueado) {
-                                categoriaId = opcion.id
+                            val activa = opcion.id == categoriaId
+                            Pildora(opcion.nombre, activa = activa, habilitada = !bloqueado) {
+                                categoriaId = opcion.id.takeUnless { activa }
                             }
                         }
                     }
-                }
-                if (intentoGuardar && categoria == null && categorias.isNotEmpty()) {
-                    Etiqueta("Selecciona una categoría de gasto", RojoGasto)
                 }
             }
         }
@@ -242,13 +235,13 @@ internal fun PantallaNuevoPago(
                 else -> "Guardar pago pendiente"
             },
             modifier = Modifier.padding(16.dp),
-            habilitado = !bloqueado && !estadoCategorias.cargando && !estadoCategorias.errorCarga && categorias.isNotEmpty(),
+            habilitado = !bloqueado,
         ) {
             intentoGuardar = true
-            if (nombre.isBlank() || montoTotal == null || fecha == null || categoria == null) return@BotonPrincipal
+            if (nombre.isBlank() || montoTotal == null || fecha == null) return@BotonPrincipal
             cerrarTeclado()
             if (!enCuotas) {
-                pagoPorGuardar = NuevoPagoUnico(nombre, montoTotal, fecha, categoria.id)
+                pagoPorGuardar = NuevoPagoUnico(nombre, montoTotal, fecha, categoriaId)
             } else if (cantidad != null && cantidad >= 2 && pagadas != null && pagadas in 0..cantidad) {
                 val clave = listOf(montoTotal, cantidad, fecha, periodicidad, ajuste).joinToString("|")
                 try {

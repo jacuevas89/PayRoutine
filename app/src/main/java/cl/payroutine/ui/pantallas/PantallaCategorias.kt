@@ -9,6 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -71,17 +72,19 @@ internal fun PantallaCategorias(
                 }
                 categorias.isEmpty() -> Etiqueta("No hay categorías disponibles.")
                 else -> categorias.forEach { fila ->
-                    val apariencia = aparienciaCategoria(fila.categoria)
-                    val cantidad = if (fila.cantidadMovimientos == 1) "1 movimiento" else "${fila.cantidadMovimientos} movimientos"
-                    Tarjeta(Modifier.fillMaxWidth(), relleno = 12) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Insignia(apariencia.icono, apariencia.color, apariencia.fondo)
-                            Destacado(fila.categoria.nombre, modifier = Modifier.weight(1f))
-                            Etiqueta(cantidad)
+                    key(fila.categoria.id) {
+                        val apariencia = aparienciaCategoria(fila.categoria)
+                        val cantidad = if (fila.cantidadMovimientos == 1) "1 movimiento" else "${fila.cantidadMovimientos} movimientos"
+                        Tarjeta(Modifier.fillMaxWidth(), relleno = 12) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Insignia(apariencia.icono, apariencia.color, apariencia.fondo)
+                                Destacado(fila.categoria.nombre, modifier = Modifier.weight(1f))
+                                Etiqueta(cantidad)
+                            }
                         }
                     }
                 }

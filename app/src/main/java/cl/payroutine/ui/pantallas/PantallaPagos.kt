@@ -106,7 +106,7 @@ internal fun PantallaPagos(
                             Cifra(montoEnPantalla(total), TextoSobreAcento)
                         }
                     }
-                    if (seleccionando || estado.pendientes.any { it.nombreCategoria != null }) {
+                    if (seleccionando || estado.pendientes.isNotEmpty()) {
                         stickyHeader(key = "seleccion-pagos") {
                             Row(
                                 Modifier.fillMaxWidth().background(Fondo).padding(vertical = 2.dp),
@@ -135,10 +135,9 @@ internal fun PantallaPagos(
                         val inicioDeMes = indice == 0 ||
                             mes != YearMonth.from(estado.pendientes[indice - 1].diaVencimiento(fecha))
                         val marcado = pago.id in elegidos
-                        val puedePagarse = fila.nombreCategoria != null
                         val modificador = Modifier.fillMaxWidth()
                         val conSeleccion = if (!seleccionando) modificador else modificador.toggleable(
-                            value = marcado, enabled = puedePagarse, role = Role.Checkbox,
+                            value = marcado, role = Role.Checkbox,
                             onValueChange = { marcar ->
                                 elegidos = if (marcar) elegidos + pago.id else elegidos.filterNot { it == pago.id }.toIntArray()
                             },
@@ -161,7 +160,7 @@ internal fun PantallaPagos(
                                     pago.descripcion, "Vence el ${fechaEnPantalla(vencimiento)}", montoEnPantalla(pago.monto),
                                     "calendar", AzulNoche, FondoSelector,
                                 )
-                                if (!puedePagarse) Etiqueta("Sin categoría")
+                                if (fila.nombreCategoria == null) Etiqueta("Sin categoría")
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -169,11 +168,7 @@ internal fun PantallaPagos(
                                 ) {
                                     Box(Modifier.weight(1f)) { EstadoVencimiento(vencimiento, fecha.hoy) }
                                     if (seleccionando) {
-                                        val bordeIndicador = when {
-                                            marcado -> VerdeMarca
-                                            puedePagarse -> TextoSecundario
-                                            else -> Borde
-                                        }
+                                        val bordeIndicador = if (marcado) VerdeMarca else TextoSecundario
                                         Box(
                                             Modifier.size(24.dp)
                                                 .background(if (marcado) VerdeMarca else Color.Transparent, CircleShape)
@@ -182,7 +177,7 @@ internal fun PantallaPagos(
                                         ) {
                                             if (marcado) Icono("check", TextoSobreAcento, Modifier.size(14.dp))
                                         }
-                                    } else if (puedePagarse) {
+                                    } else {
                                         OutlinedButton(
                                             onClick = { confirmar(intArrayOf(pago.id)) },
                                             shape = RoundedCornerShape(10.dp),
@@ -360,7 +355,6 @@ private fun AccionVencimiento(fila: PagoConCategoria, operar: () -> Unit) {
     when {
         fila.pago.movimientoId != null -> TextButton(onClick = operar) { Text("Deshacer pago", color = RojoGasto) }
         fila.pago.pagado -> Unit
-        fila.nombreCategoria == null -> Etiqueta("Este vencimiento necesita una categoría de gasto para poder pagarse.")
         else -> BotonPrincipal(if (fila.pago.esCuota) "Pagar cuota" else "Pagar", alPulsar = operar)
     }
 }

@@ -230,10 +230,11 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
         id
     }
 
-    private suspend fun registrarObligacion(nombre: String, categoriaId: Int): Int {
+    private suspend fun registrarObligacion(nombre: String, categoriaId: Int?): Int {
         require(nombre.isNotBlank()) { "El nombre del pago es obligatorio" }
-        val categoria = categoriaDao.buscarPorId(categoriaId)
-        require(categoria?.tipo == TipoMovimiento.Gasto) { "Selecciona una categoría de gasto" }
+        require(categoriaId == null || categoriaDao.buscarPorId(categoriaId)?.tipo == TipoMovimiento.Gasto) {
+            "La categoría del pago debe ser de gasto"
+        }
         return obligacionPagoDao.insertar(ObligacionPago(nombre = nombre, categoriaId = categoriaId)).toInt()
     }
 
@@ -248,8 +249,7 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
 
         for (pago in vencimientos) {
             val categoriaId = pago.obligacionId?.let { obligacionPagoDao.obtenerCategoria(it) }
-            requireNotNull(categoriaId) { "«${pago.descripcion}» necesita una categoría de gasto." }
-            require(categoriaDao.buscarPorId(categoriaId)?.tipo == TipoMovimiento.Gasto) {
+            require(categoriaId == null || categoriaDao.buscarPorId(categoriaId)?.tipo == TipoMovimiento.Gasto) {
                 "La categoría de «${pago.descripcion}» ya no está disponible."
             }
             require(pago.monto >= 0) { "El monto de «${pago.descripcion}» debe ser positivo." }
@@ -415,8 +415,9 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
     private suspend fun prepararMovimiento(datos: NuevoMovimiento, anterior: Movimiento? = null): Movimiento {
         require(datos.nombre.isNotBlank()) { "El nombre del movimiento es obligatorio" }
         require(datos.monto in 1..MONTO_MAXIMO_EXACTO) { "El monto debe ser un número positivo de pesos enteros" }
-        val categoria = categoriaDao.buscarPorId(datos.categoriaId)
-        require(categoria != null && categoria.tipo == datos.tipo) { "La categoría no corresponde al tipo de movimiento" }
+        require(datos.categoriaId == null || categoriaDao.buscarPorId(datos.categoriaId)?.tipo == datos.tipo) {
+            "La categoría no corresponde al tipo de movimiento"
+        }
         return Movimiento(
             id = anterior?.id ?: 0,
             nombre = datos.nombre.trim(),
