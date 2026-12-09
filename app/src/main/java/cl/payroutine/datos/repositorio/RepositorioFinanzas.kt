@@ -396,7 +396,12 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
         }
     }
 
-    internal suspend fun pagarVencimientos(ids: List<Int>, fecha: LocalDate, nota: String) = baseDatos.withTransaction {
+    internal suspend fun pagarVencimientos(
+        ids: List<Int>,
+        fecha: LocalDate,
+        nota: String,
+        obligacionOrdenada: Int? = null,
+    ) = baseDatos.withTransaction {
         require(ids.isNotEmpty()) { "Selecciona al menos un vencimiento." }
         val fechaEfectiva = fechaMovimiento(fecha)
         val vencimientos = ids.distinct().map { id ->
@@ -404,6 +409,14 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
         }
         if (vencimientos.all { it.pagado && it.movimientoId != null }) return@withTransaction
         require(vencimientos.none { it.pagado }) { "La selección cambió. Vuelve a elegir los vencimientos pendientes." }
+        if (obligacionOrdenada != null) {
+            val primerasPendientes = pagoPendienteDao.obtenerCuotas(obligacionOrdenada)
+                .filter { it.esCuota && !it.pagado }.sortedBy { it.cuotaActual }
+                .take(vencimientos.size).map { it.id }
+            require(primerasPendientes == vencimientos.map { it.id }) {
+                "Selecciona las primeras cuotas pendientes en orden."
+            }
+        }
 
         for (pago in vencimientos) {
             val categoriaId = pago.obligacionId?.let { obligacionPagoDao.obtenerCategoria(it) }
@@ -429,9 +442,26 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
         require(pago?.obligacionId?.let { obligacionPagoDao.buscarPorId(it)?.eliminada } != true) {
             "El pago original fue eliminado."
         }
-        if (pagoPendienteDao.deshacerPago(id, movimientoId) == 1) {
-            check(movimientoDao.eliminarPorId(movimientoId) == 1)
+        retirarPago(id, movimientoId)
+    }
+
+    internal suspend fun deshacerCuotas(obligacionId: Int, pagos: List<Pair<Int, Int>>) = baseDatos.withTransaction {
+        require(pagos.isNotEmpty()) { "Selecciona al menos una cuota pagada." }
+        require(obligacionPagoDao.buscarPorId(obligacionId)?.eliminada == false) { "La deuda ya no está disponible." }
+        val cuotas = pagoPendienteDao.obtenerCuotas(obligacionId).associateBy { it.id }
+        val seleccion = pagos.distinct()
+        require(seleccion.all { (id, movimientoId) ->
+            cuotas[id]?.let { it.esCuota && it.pagado && it.movimientoId == movimientoId } == true
+        }) { "Las cuotas pagadas cambiaron. Vuelve a seleccionar los pagos." }
+        for ((id, movimientoId) in seleccion) {
+            check(retirarPago(id, movimientoId))
         }
+    }
+
+    private suspend fun retirarPago(id: Int, movimientoId: Int): Boolean {
+        if (pagoPendienteDao.deshacerPago(id, movimientoId) != 1) return false
+        check(movimientoDao.eliminarPorId(movimientoId) == 1)
+        return true
     }
 
     internal fun observarPresupuestosMensuales() = mensualDao.observar()

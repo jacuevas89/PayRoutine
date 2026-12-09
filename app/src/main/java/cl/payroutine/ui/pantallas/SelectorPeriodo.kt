@@ -44,34 +44,82 @@ import cl.payroutine.ui.theme.FondoMarca
 import cl.payroutine.ui.theme.Superficie
 import cl.payroutine.ui.theme.Texto
 import cl.payroutine.ui.theme.TextoSecundario
+import cl.payroutine.viewmodel.PeriodoPagos
 import java.time.Month
 import java.time.YearMonth
 
 @Composable
 internal fun SelectorMes(
     mes: String,
-    anterior: () -> Unit,
-    siguiente: () -> Unit,
+    anterior: (() -> Unit)?,
+    siguiente: (() -> Unit)?,
+    paso: String = "Mes",
+    descripcion: String = "Elegir mes y año",
     elegir: () -> Unit,
 ) {
     Tarjeta(Modifier.fillMaxWidth(), relleno = 0) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = anterior, modifier = Modifier.size(48.dp)) {
-                Icono("back", TextoSecundario, descripcion = "Mes anterior")
+            if (anterior != null) IconButton(onClick = anterior, modifier = Modifier.size(48.dp)) {
+                Icono("back", TextoSecundario, descripcion = "$paso anterior")
             }
             TextButton(
                 onClick = elegir,
-                modifier = Modifier.weight(1f).semantics { contentDescription = "Elegir mes y año" },
+                modifier = Modifier.weight(1f).semantics { contentDescription = descripcion },
                 contentPadding = PaddingValues(horizontal = 4.dp),
             ) {
                 Text(mes, color = Texto, fontSize = 14.sp, lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             }
-            IconButton(onClick = siguiente, modifier = Modifier.size(48.dp)) {
-                Icono("next", TextoSecundario, descripcion = "Mes siguiente")
+            if (siguiente != null) IconButton(onClick = siguiente, modifier = Modifier.size(48.dp)) {
+                Icono("next", TextoSecundario, descripcion = "$paso siguiente")
             }
         }
     }
+}
+
+private enum class TipoPeriodoPagos(val etiqueta: String) {
+    Mes("Mes y año"), Anio("Solo año"), Futuros("Próximos vencimientos"), Todos("Todos los períodos"),
+}
+
+@Composable
+internal fun SelectorPeriodoPagos(periodo: PeriodoPagos, actual: YearMonth, cerrar: () -> Unit, elegir: (PeriodoPagos) -> Unit) {
+    val inicial = when (periodo) {
+        is PeriodoPagos.Mes -> TipoPeriodoPagos.Mes
+        is PeriodoPagos.Anio -> TipoPeriodoPagos.Anio
+        PeriodoPagos.Futuros -> TipoPeriodoPagos.Futuros
+        PeriodoPagos.Todos -> TipoPeriodoPagos.Todos
+    }
+    val mesInicial = (periodo as? PeriodoPagos.Mes)?.valor ?: actual
+    val anioInicial = (periodo as? PeriodoPagos.Anio)?.valor ?: mesInicial.year
+    var tipo by rememberSaveable(periodo) { mutableStateOf(inicial) }
+    var anio by rememberSaveable(periodo) { mutableIntStateOf(anioInicial) }
+    var mes by rememberSaveable(periodo) { mutableStateOf(mesInicial.month) }
+    val anios = remember(anioInicial) { (aniosCronograma + anioInicial).distinct().sortedDescending() }
+    AlertDialog(
+        onDismissRequest = cerrar,
+        title = { Text("Elegir período de pagos") },
+        containerColor = Superficie,
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CampoPeriodo("Período", tipo, TipoPeriodoPagos.entries, TipoPeriodoPagos::etiqueta) { tipo = it }
+                if (tipo == TipoPeriodoPagos.Mes || tipo == TipoPeriodoPagos.Anio) {
+                    CampoPeriodo("Año", anio, anios, Int::toString) { anio = it }
+                }
+                if (tipo == TipoPeriodoPagos.Mes) CampoPeriodo("Mes", mes, Month.entries, ::nombreMesEnPantalla) { mes = it }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                elegir(when (tipo) {
+                    TipoPeriodoPagos.Mes -> PeriodoPagos.Mes(YearMonth.of(anio, mes))
+                    TipoPeriodoPagos.Anio -> PeriodoPagos.Anio(anio)
+                    TipoPeriodoPagos.Futuros -> PeriodoPagos.Futuros
+                    TipoPeriodoPagos.Todos -> PeriodoPagos.Todos
+                })
+            }) { Text("Aplicar") }
+        },
+        dismissButton = { TextButton(onClick = cerrar) { Text("Cancelar") } },
+    )
 }
 
 @Composable

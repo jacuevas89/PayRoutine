@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
@@ -24,7 +25,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,9 +45,20 @@ import cl.payroutine.ui.theme.*
 import cl.payroutine.viewmodel.EstadoOperacionPago
 import cl.payroutine.viewmodel.EstadoPagos
 import cl.payroutine.viewmodel.FechaLocal
+import cl.payroutine.viewmodel.ObligacionEnPagos
+import cl.payroutine.viewmodel.PeriodoPagos
+import cl.payroutine.viewmodel.diaDelRegistro
+import cl.payroutine.viewmodel.diaVencimiento
+import cl.payroutine.viewmodel.enPeriodo
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
+
+private enum class PestanaPagos(val etiqueta: String, val titulo: String) {
+    Pendientes("Pendientes", "Pagos pendientes"),
+    Pagados("Pagados", "Historial de pagos"),
+    Todos("Todos", "Todos los pagos"),
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -53,166 +67,294 @@ internal fun PantallaPagos(
     fecha: FechaLocal,
     reintentar: () -> Unit,
     verCalendario: () -> Unit,
-    verHistorial: () -> Unit,
     verPago: (Int) -> Unit,
+    verGasto: (Int) -> Unit = {},
+    editarPago: (Int) -> Unit = {},
+    editarGasto: (Int) -> Unit = {},
     operacion: EstadoOperacionPago = EstadoOperacionPago(),
     pagar: (List<Int>, LocalDate, String) -> Unit = { _, _, _ -> },
+    deshacer: (Int, Int) -> Unit = { _, _ -> },
+    eliminar: (Int, EliminacionPago) -> Unit = { _, _ -> },
     limpiarOperacion: () -> Unit = {},
 ) {
-    val finDeMes = YearMonth.from(fecha.hoy).atEndOfMonth()
+    val mesActual = YearMonth.from(fecha.hoy)
+    var pestana by rememberSaveable { mutableStateOf(PestanaPagos.Pendientes) }
+    var periodo by rememberSaveable { mutableStateOf<PeriodoPagos>(PeriodoPagos.Todos) }
+    var mostrarSelector by rememberSaveable { mutableStateOf(false) }
     var seleccionando by rememberSaveable { mutableStateOf(false) }
     var elegidos by rememberSaveable { mutableStateOf(intArrayOf()) }
     var porConfirmar by rememberSaveable { mutableStateOf(intArrayOf()) }
-    val seleccion = estado.pagos.filter { it.pago.id in elegidos }
+    var porEliminar by rememberSaveable { mutableStateOf<Int?>(null) }
+    var movimientoPorDeshacer by rememberSaveable { mutableStateOf<Int?>(null) }
+    val datos = remember(estado, periodo, fecha) { estado.enPeriodo(periodo, fecha) }
+    val seleccion = datos.pendientes.filter { it.pago.id in elegidos }
     fun cancelarSeleccion() {
         seleccionando = false
         elegidos = intArrayOf()
+    }
+    fun cambiarPestana(nueva: PestanaPagos) {
+        cancelarSeleccion()
+        pestana = nueva
+    }
+    fun cambiarPeriodo(nuevo: PeriodoPagos) {
+        cancelarSeleccion()
+        periodo = nuevo
+        mostrarSelector = false
     }
     fun confirmar(vencimientos: IntArray) {
         limpiarOperacion()
         porConfirmar = vencimientos
     }
+    fun cerrarOperacion() {
+        porConfirmar = intArrayOf()
+        porEliminar = null
+        movimientoPorDeshacer = null
+        limpiarOperacion()
+    }
     BackHandler(enabled = seleccionando && porConfirmar.isEmpty()) { cancelarSeleccion() }
     LaunchedEffect(operacion.completada) {
         if (operacion.completada) {
-            porConfirmar = intArrayOf()
             cancelarSeleccion()
-            limpiarOperacion()
+            cerrarOperacion()
         }
     }
+    val avanzar = PestanaPagos.entries.getOrNull(pestana.ordinal + 1)?.let { siguiente -> { cambiarPestana(siguiente) } }
+    val regresar = PestanaPagos.entries.getOrNull(pestana.ordinal - 1)?.let { anterior -> { cambiarPestana(anterior) } }
 
     Column(Modifier.fillMaxSize().deslizarHorizontal(
-        avanzar = if (seleccionando) null else verHistorial,
-        regresar = null,
+        avanzar = avanzar.takeUnless { seleccionando },
+        regresar = regresar.takeUnless { seleccionando },
         protegerBordes = true,
     )) {
-        Cabecera("Pagos pendientes", accion = "Calendario", alAccionar = verCalendario)
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 72.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        Cabecera(pestana.titulo, accion = "Calendario", alAccionar = verCalendario)
+        Column(
+            Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item {
-                val pendientes = if (estado.cargando || estado.errorCarga) "Pendientes" else "Pendientes (${estado.pendientes.size})"
-                Segmentos(listOf(pendientes, "Pagados"), 0) { if (it == 1) verHistorial() }
+            val mostrado = periodo
+            val etiqueta = when (mostrado) {
+                PeriodoPagos.Todos -> "Todos los períodos"
+                PeriodoPagos.Futuros -> "Próximos vencimientos"
+                is PeriodoPagos.Anio -> mostrado.valor.toString()
+                is PeriodoPagos.Mes -> mesEnPantalla(mostrado.valor.atDay(1))
             }
-            when {
-                estado.cargando -> item { Etiqueta("Cargando pagos…") }
-                estado.errorCarga -> item {
-                    Etiqueta("No se pudieron cargar los pagos.")
-                    BotonPrincipal("Reintentar", alPulsar = reintentar)
-                }
-                else -> {
-                    item {
-                        val total = estado.pendientes.asSequence()
-                            .filter { it.diaVencimiento(fecha) <= finDeMes }
-                            .sumOf { it.pago.monto.toBigDecimal() }
-                        Tarjeta(Modifier.fillMaxWidth(), color = AzulNoche) {
-                            Etiqueta("Por pagar hasta fin de mes", TextoSobreAzul)
-                            Cifra(montoEnPantalla(total), TextoSobreAcento)
-                        }
+            val navegarPeriodo: ((Int) -> Unit)? = when (mostrado) {
+                is PeriodoPagos.Mes -> ({ paso -> cambiarPeriodo(PeriodoPagos.Mes(mostrado.valor.plusMonths(paso.toLong()))) })
+                is PeriodoPagos.Anio -> ({ paso -> cambiarPeriodo(PeriodoPagos.Anio(mostrado.valor + paso)) })
+                else -> null
+            }
+            SelectorMes(
+                mes = etiqueta,
+                anterior = navegarPeriodo?.let { { it(-1) } },
+                siguiente = navegarPeriodo?.let { { it(1) } },
+                paso = if (mostrado is PeriodoPagos.Anio) "Año" else "Mes",
+                descripcion = "Elegir período de pagos",
+                elegir = { mostrarSelector = true },
+            )
+            Segmentos(PestanaPagos.entries.map { it.etiqueta }, pestana.ordinal, pesos = listOf(2f, 2f, 1f)) {
+                cambiarPestana(PestanaPagos.entries[it])
+            }
+        }
+        key(pestana, periodo) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 72.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when {
+                    estado.cargando -> item { Etiqueta("Cargando pagos…") }
+                    estado.errorCarga -> item {
+                        Etiqueta("No se pudieron cargar los pagos.")
+                        BotonPrincipal("Reintentar", alPulsar = reintentar)
                     }
-                    if (seleccionando || estado.pendientes.isNotEmpty()) {
-                        stickyHeader(key = "seleccion-pagos") {
-                            Row(
-                                Modifier.fillMaxWidth().background(Fondo).padding(vertical = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (seleccionando) {
-                                    Pildora("Cancelar", rol = Role.Button, alPulsar = ::cancelarSeleccion)
-                                    Pildora(
-                                        "Revisar pagos (${seleccion.size})",
-                                        activa = seleccion.isNotEmpty(),
-                                        habilitada = seleccion.isNotEmpty(),
-                                        rol = Role.Button,
-                                    ) { confirmar(seleccion.map { it.pago.id }.toIntArray()) }
-                                } else {
-                                    Pildora("Selección múltiple", rol = Role.Button) { seleccionando = true }
-                                }
+                    pestana == PestanaPagos.Pendientes -> {
+                        item {
+                            val hastaFinDeMes = periodo == PeriodoPagos.Todos
+                            val filas = if (hastaFinDeMes) datos.pendientes.filter { it.diaVencimiento(fecha) <= mesActual.atEndOfMonth() }
+                                else datos.pendientes
+                            Tarjeta(Modifier.fillMaxWidth(), color = AzulNoche) {
+                                Etiqueta(if (hastaFinDeMes) "Por pagar hasta fin de mes" else "Total pendiente", TextoSobreAzul)
+                                Cifra(montoEnPantalla(filas.sumOf { it.pago.monto.toBigDecimal() }), TextoSobreAcento)
                             }
                         }
-                    }
-                    if (estado.pendientes.isEmpty()) item { Etiqueta("No tienes pagos pendientes.") }
-                    itemsIndexed(estado.pendientes, key = { _, fila -> fila.pago.id }) { indice, fila ->
-                        val pago = fila.pago
-                        val vencimiento = fila.diaVencimiento(fecha)
-                        val mes = YearMonth.from(vencimiento)
-                        val inicioDeMes = indice == 0 ||
-                            mes != YearMonth.from(estado.pendientes[indice - 1].diaVencimiento(fecha))
-                        val marcado = pago.id in elegidos
-                        val modificador = Modifier.fillMaxWidth()
-                        val conSeleccion = if (!seleccionando) modificador else modificador.toggleable(
-                            value = marcado, role = Role.Checkbox,
-                            onValueChange = { marcar ->
-                                elegidos = if (marcar) elegidos + pago.id else elegidos.filterNot { it == pago.id }.toIntArray()
-                            },
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (inicioDeMes) {
-                                Destacado(
-                                    mesEnPantalla(vencimiento), TextoSecundario,
-                                    Modifier.padding(start = 2.dp).semantics { heading() },
-                                )
-                            }
-                            Tarjeta(
-                                conSeleccion,
-                                color = if (seleccionando && marcado) FondoMarca else Superficie,
-                                relleno = 13,
-                                espacio = 10,
-                                alPulsar = if (seleccionando) null else ({ verPago(pago.id) }),
-                            ) {
-                                FilaDato(
-                                    pago.descripcion, "Vence el ${fechaEnPantalla(vencimiento)}", montoEnPantalla(pago.monto),
-                                    "calendar", AzulNoche, FondoSelector,
-                                )
-                                if (fila.nombreCategoria == null) Etiqueta("Sin categoría")
+                        if (seleccionando || datos.pendientes.isNotEmpty()) {
+                            stickyHeader(key = "seleccion-pagos") {
                                 Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    Modifier.fillMaxWidth().background(Fondo).padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Box(Modifier.weight(1f)) { EstadoVencimiento(vencimiento, fecha.hoy) }
                                     if (seleccionando) {
-                                        val bordeIndicador = if (marcado) VerdeMarca else TextoSecundario
-                                        Box(
-                                            Modifier.size(24.dp)
-                                                .background(if (marcado) VerdeMarca else Color.Transparent, CircleShape)
-                                                .border(1.5.dp, bordeIndicador, CircleShape),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (marcado) Icono("check", TextoSobreAcento, Modifier.size(14.dp))
-                                        }
+                                        Pildora("Cancelar", rol = Role.Button, alPulsar = ::cancelarSeleccion)
+                                        Pildora(
+                                            "Revisar pagos (${seleccion.size})",
+                                            activa = seleccion.isNotEmpty(), habilitada = seleccion.isNotEmpty(), rol = Role.Button,
+                                        ) { confirmar(seleccion.map { it.pago.id }.toIntArray()) }
                                     } else {
-                                        OutlinedButton(
-                                            onClick = { confirmar(intArrayOf(pago.id)) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, VerdeMarca),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = VerdeMarca),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                        ) { Text("Marcar pagado") }
+                                        Pildora("Selección múltiple", rol = Role.Button) { seleccionando = true }
                                     }
                                 }
                             }
                         }
+                        if (datos.pendientes.isEmpty()) item { Etiqueta("No hay pagos pendientes en este período.") }
+                        itemsPorMes(datos.pendientes, periodo, fechaDe = { it.diaVencimiento(fecha) }, id = { it.pago.id }) { fila ->
+                            val id = fila.pago.id
+                            TarjetaPendiente(
+                                fila, fecha, seleccionando, id in elegidos,
+                                marcar = { marcar ->
+                                    elegidos = if (marcar) elegidos + id else elegidos.filterNot { it == id }.toIntArray()
+                                },
+                                verPago = { verPago(id) },
+                                pagar = { confirmar(intArrayOf(id)) },
+                            )
+                        }
                     }
-                    if (estado.deudasSaldadas.isNotEmpty()) item { Destacado("Deudas saldadas") }
-                    items(estado.deudasSaldadas, key = { it.pago.id }) { fila ->
-                        FilaTarjeta(
-                            fila.nombreObligacion ?: fila.pago.descripcion,
-                            "${fila.pago.totalCuotas} cuotas pagadas", "Saldada", "check", VerdeIngreso, FondoIngreso,
-                        ) { verPago(fila.pago.id) }
+                    pestana == PestanaPagos.Pagados -> historialPagos(datos.pagados, periodo, verGasto)
+                    else -> {
+                        if (datos.obligaciones.isEmpty()) item { Etiqueta("No hay pagos en este período.") }
+                        items(datos.obligaciones, key = { it.principal.pago.id }) { obligacion ->
+                            val pago = obligacion.principal.pago
+                            val gasto = pago.movimientoId?.takeUnless { obligacion.esDeuda }
+                            val primeraAccion = when {
+                                gasto != null -> AccionDeslizable(TipoAccionDeslizable.DeshacerPago) {
+                                    limpiarOperacion()
+                                    movimientoPorDeshacer = gasto
+                                }
+                                obligacion.esDeuda || !pago.pagado -> AccionDeslizable(TipoAccionDeslizable.Eliminar) {
+                                    limpiarOperacion()
+                                    porEliminar = pago.id
+                                }
+                                else -> null
+                            }
+                            val edicion = when {
+                                gasto != null -> AccionDeslizable(TipoAccionDeslizable.Editar) { editarGasto(gasto) }
+                                obligacion.esDeuda || !pago.pagado -> AccionDeslizable(TipoAccionDeslizable.Editar) { editarPago(pago.id) }
+                                else -> null
+                            }
+                            TarjetaConAccionesDeslizables(listOfNotNull(primeraAccion, edicion)) {
+                                TarjetaObligacion(obligacion, periodo, fecha) {
+                                    if (gasto != null) verGasto(gasto) else verPago(pago.id)
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
+    if (mostrarSelector) SelectorPeriodoPagos(periodo, mesActual, cerrar = { mostrarSelector = false }, elegir = ::cambiarPeriodo)
     if (porConfirmar.isNotEmpty()) {
         val vencimientos = estado.pagos.filter { it.pago.id in porConfirmar }
-        DialogoConfirmarPagos(vencimientos, fecha, operacion, cerrar = {
-            porConfirmar = intArrayOf()
-            limpiarOperacion()
-        }, pagar = pagar)
+        DialogoConfirmarPagos(vencimientos, fecha, operacion, ::cerrarOperacion, pagar, cantidadEsperada = porConfirmar.size)
+    }
+    estado.obligaciones.firstOrNull { it.principal.pago.id == porEliminar }?.let { obligacion ->
+        DialogoEliminarPago(obligacion.nombre, obligacion.esDeuda, obligacion.realizadas > 0, operacion, ::cerrarOperacion) {
+            eliminar(obligacion.principal.pago.id, it)
+        }
+    }
+    estado.pagos.firstOrNull { movimientoPorDeshacer != null && it.pago.movimientoId == movimientoPorDeshacer }?.let { fila ->
+        val movimientoId = requireNotNull(movimientoPorDeshacer)
+        DialogoDeshacerPago(fila, operacion, ::cerrarOperacion) { deshacer(fila.pago.id, movimientoId) }
+    }
+}
+
+@Composable
+private fun TarjetaPendiente(
+    fila: PagoConCategoria,
+    fecha: FechaLocal,
+    seleccionando: Boolean,
+    marcado: Boolean,
+    marcar: (Boolean) -> Unit,
+    verPago: () -> Unit,
+    pagar: () -> Unit,
+) {
+    val vencimiento = fila.diaVencimiento(fecha)
+    val modificador = Modifier.fillMaxWidth()
+    val conSeleccion = if (seleccionando) modificador.toggleable(marcado, role = Role.Checkbox, onValueChange = marcar) else modificador
+    Tarjeta(
+        conSeleccion, color = if (seleccionando && marcado) FondoMarca else Superficie,
+        relleno = 13, espacio = 10, alPulsar = verPago.takeUnless { seleccionando },
+    ) {
+        FilaDato(
+            fila.pago.descripcion, "Vence el ${fechaEnPantalla(vencimiento)}", montoEnPantalla(fila.pago.monto),
+            "calendar", AzulNoche, FondoSelector,
+        )
+        if (fila.nombreCategoria == null) Etiqueta("Sin categoría")
+        Row(
+            Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) { EstadoVencimiento(vencimiento, fecha.hoy) }
+            if (seleccionando) {
+                IndicadorSeleccion(marcado)
+            } else {
+                OutlinedButton(
+                    onClick = pagar,
+                    shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, VerdeMarca),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = VerdeMarca),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) { Text("Marcar pagado") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IndicadorSeleccion(marcado: Boolean) {
+    Box(
+        Modifier.size(24.dp)
+            .background(if (marcado) VerdeMarca else Color.Transparent, CircleShape)
+            .border(1.5.dp, if (marcado) VerdeMarca else TextoSecundario, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (marcado) Icono("check", TextoSobreAcento, Modifier.size(14.dp))
+    }
+}
+
+@Composable
+private fun TarjetaObligacion(obligacion: ObligacionEnPagos, periodo: PeriodoPagos, fecha: FechaLocal, abrir: () -> Unit) {
+    val principal = obligacion.principal
+    val pendiente = obligacion.pendiente
+    val detalle = when {
+        obligacion.esDeuda -> "${obligacion.realizadas} de ${obligacion.vencimientos.size} cuotas pagadas"
+        pendiente != null -> "Vence el ${fechaEnPantalla(pendiente.diaVencimiento(fecha))}"
+        principal.fechaPago != null -> "Pagado el ${fechaEnPantalla(principal.fechaPago.toInstant().atZone(fecha.zona).toLocalDate())}"
+        else -> "Registrado como pagado"
+    }
+    Tarjeta(Modifier.fillMaxWidth(), alPulsar = abrir, relleno = 13, espacio = 8) {
+        FilaDato(
+            obligacion.nombre, detalle, montoEnPantalla(obligacion.montoTotal),
+            if (pendiente == null) "check" else "calendar",
+            if (pendiente == null) VerdeIngreso else AzulNoche,
+            if (pendiente == null) FondoIngreso else FondoSelector,
+        )
+        if (obligacion.esDeuda && pendiente != null) {
+            Etiqueta("Próxima cuota el ${fechaEnPantalla(pendiente.diaVencimiento(fecha))}")
+        }
+        if (periodo is PeriodoPagos.Anio) {
+            val meses = obligacion.vencimientos.map { it.diaDelRegistro(fecha.zona) }
+                .filter { it.year == periodo.valor }.map { it.month }.distinct().sorted()
+            Etiqueta(meses.joinToString(" · ", transform = ::nombreMesEnPantalla))
+        }
+    }
+}
+
+internal fun <T> LazyListScope.itemsPorMes(
+    filas: List<T>,
+    periodo: PeriodoPagos,
+    fechaDe: (T) -> LocalDate,
+    id: (T) -> Int,
+    dibujar: @Composable (T) -> Unit,
+) {
+    itemsIndexed(filas, key = { _, fila -> id(fila) }) { indice, fila ->
+        val dia = fechaDe(fila)
+        val nuevoMes = indice == 0 || YearMonth.from(fechaDe(filas[indice - 1])) != YearMonth.from(dia)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (periodo !is PeriodoPagos.Mes && nuevoMes) {
+                Destacado(mesEnPantalla(dia), TextoSecundario, Modifier.padding(start = 2.dp).semantics { heading() })
+            }
+            dibujar(fila)
+        }
     }
 }
 
@@ -228,6 +370,10 @@ internal fun PantallaDetallePago(
     limpiarOperacion: () -> Unit,
     editar: (Int) -> Unit,
     eliminar: (Int, EliminacionPago) -> Unit,
+    pagarCuotasEnOrden: (Int, List<Int>, LocalDate, String) -> Unit = { _, _, _, _ -> },
+    deshacerCuotas: (Int, List<Pair<Int, Int>>) -> Unit = { _, _ -> },
+    verGasto: (Int) -> Unit = {},
+    verCuotaHistorica: (Int) -> Unit = {},
     volver: () -> Unit,
 ) {
     val directa = estado.pagos.firstOrNull { it.pago.id == id && !it.obligacionEliminada }
@@ -239,18 +385,20 @@ internal fun PantallaDetallePago(
     val fila = directa ?: cuotas.firstOrNull()
     val esDeuda = cuotas.isNotEmpty()
     val idEdicion = if (esDeuda) cuotas.minBy { it.pago.cuotaActual ?: 0 }.pago.id else fila?.pago?.id
-    var idConfirmado by rememberSaveable { mutableStateOf<Int?>(null) }
+    var porPagar by rememberSaveable { mutableStateOf(intArrayOf()) }
+    var porDeshacer by rememberSaveable { mutableStateOf(arrayListOf<Pair<Int, Int>>()) }
     var movimientoConfirmado by rememberSaveable { mutableStateOf<Int?>(null) }
+    var pagoEnOrden by rememberSaveable { mutableStateOf(false) }
     var confirmarEliminacion by rememberSaveable { mutableStateOf(false) }
-    val vencimientoConfirmado = estado.pagos.firstOrNull { it.pago.id == idConfirmado }
     BackHandler(enabled = operacion.guardando) {}
-    fun iniciarOperacion(vencimiento: PagoConCategoria) {
+    fun confirmarPago(ids: List<Int>, enOrden: Boolean) {
         limpiarOperacion()
-        movimientoConfirmado = vencimiento.pago.movimientoId
-        idConfirmado = vencimiento.pago.id
+        pagoEnOrden = enOrden
+        porPagar = ids.toIntArray()
     }
     fun cerrarOperacion() {
-        idConfirmado = null
+        porPagar = intArrayOf()
+        porDeshacer = arrayListOf()
         movimientoConfirmado = null
         limpiarOperacion()
     }
@@ -274,21 +422,41 @@ internal fun PantallaDetallePago(
             confirmar = { eliminar(idEdicion, it) },
         )
     }
-    if (vencimientoConfirmado != null) {
-        val movimientoId = movimientoConfirmado
-        if (movimientoId == null) {
-            DialogoConfirmarPagos(listOf(vencimientoConfirmado), fecha, operacion, ::cerrarOperacion, pagar)
-        } else {
-            DialogoDeshacerPago(vencimientoConfirmado, operacion, ::cerrarOperacion) {
-                deshacer(vencimientoConfirmado.pago.id, movimientoId)
+    if (porPagar.isNotEmpty()) {
+        val porId = estado.pagos.associateBy { it.pago.id }
+        val vencimientos = porPagar.map { porId[it] }.filterNotNull()
+        DialogoConfirmarPagos(vencimientos, fecha, operacion, ::cerrarOperacion, cantidadEsperada = porPagar.size,
+            pagar = { ids, dia, nota ->
+                if (pagoEnOrden) pagarCuotasEnOrden(requireNotNull(fila?.pago?.obligacionId), ids, dia, nota)
+                else pagar(ids, dia, nota)
+            },
+        )
+    }
+    if (porDeshacer.isNotEmpty()) {
+        val porId = porDeshacer.toMap()
+        val seleccionadas = cuotas.filter { it.pago.movimientoId != null && it.pago.movimientoId == porId[it.pago.id] }
+        DialogoDeshacerCuotas(seleccionadas, porDeshacer.size, operacion, ::cerrarOperacion) {
+            deshacerCuotas(requireNotNull(fila?.pago?.obligacionId), porDeshacer)
+        }
+    }
+    if (fila != null) {
+        movimientoConfirmado?.let { movimientoId ->
+            DialogoDeshacerPago(fila, operacion, ::cerrarOperacion) {
+                deshacer(fila.pago.id, movimientoId)
             }
         }
     }
 
     if (fila != null && esDeuda) {
         DetalleDeuda(
-            fila, cuotas.sortedBy { it.pago.cuotaActual }, fecha, ::iniciarOperacion,
-            editarActual, solicitarEliminacion, volver,
+            fila, cuotas.sortedBy { it.pago.cuotaActual }, fecha,
+            pagar = ::confirmarPago,
+            verPagada = { cuota -> cuota.pago.movimientoId?.let(verGasto) ?: verCuotaHistorica(cuota.pago.id) },
+            deshacer = { seleccion ->
+                limpiarOperacion()
+                porDeshacer = ArrayList(seleccion.map { it.pago.id to requireNotNull(it.pago.movimientoId) })
+            },
+            editar = editarActual, eliminar = solicitarEliminacion, volver = volver,
         )
         return
     }
@@ -317,7 +485,18 @@ internal fun PantallaDetallePago(
                         Etiqueta("Categoría de gasto")
                         Destacado(fila.nombreCategoria ?: "Sin categoría")
                     }
-                    AccionVencimiento(fila) { iniciarOperacion(fila) }
+                    AccionVencimiento(fila) {
+                        val movimientoId = pago.movimientoId
+                        if (movimientoId != null) {
+                            limpiarOperacion()
+                            movimientoConfirmado = movimientoId
+                        } else confirmarPago(listOf(pago.id), false)
+                    }
+                    pago.movimientoId?.let { movimientoId ->
+                        OutlinedButton(onClick = { verGasto(movimientoId) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Ver pago realizado")
+                        }
+                    }
                     if (!pago.pagado) {
                         AccionesEditarYEliminar("pago", editarActual, solicitarEliminacion)
                     }
@@ -332,7 +511,9 @@ private fun DetalleDeuda(
     fila: PagoConCategoria,
     cuotas: List<PagoConCategoria>,
     fecha: FechaLocal,
-    operar: (PagoConCategoria) -> Unit,
+    pagar: (List<Int>, Boolean) -> Unit,
+    verPagada: (PagoConCategoria) -> Unit,
+    deshacer: (List<PagoConCategoria>) -> Unit,
     editar: () -> Unit,
     eliminar: () -> Unit,
     volver: () -> Unit,
@@ -340,7 +521,18 @@ private fun DetalleDeuda(
     val (pagadas, pendientes) = cuotas.partition { it.pago.pagado }
     val abonado = pagadas.sumOf { it.pago.monto.toBigDecimal() }
     val saldo = pendientes.sumOf { it.pago.monto.toBigDecimal() }
-    val siguiente = pendientes.firstOrNull()
+    var cuotaElegida by rememberSaveable { mutableStateOf<Int?>(null) }
+    var selector by rememberSaveable { mutableStateOf<SelectorCuotas?>(null) }
+    var mostrarPagadas by rememberSaveable { mutableStateOf(false) }
+    var seleccionarPagadas by rememberSaveable { mutableStateOf(false) }
+    var pagadasElegidas by rememberSaveable { mutableStateOf(intArrayOf()) }
+    val seleccionadas = pagadas.filter { it.pago.movimientoId != null && it.pago.id in pagadasElegidas }
+    val pendiente = pendientes.firstOrNull { it.pago.id == cuotaElegida } ?: pendientes.firstOrNull()
+
+    fun limpiarSeleccion() {
+        seleccionarPagadas = false
+        pagadasElegidas = intArrayOf()
+    }
     Column(Modifier.fillMaxSize()) {
         Cabecera("Detalle de la deuda", volver)
         LazyColumn(
@@ -369,26 +561,78 @@ private fun DetalleDeuda(
                     }
                 }
             }
-            item {
-                if (siguiente == null) {
-                    Etiqueta("Deuda saldada")
-                } else {
-                    Etiqueta("${pendientes.size} cuotas pendientes · Próxima: ${siguiente.pago.etiquetaCuota()}")
-                }
-            }
             item { AccionesEditarYEliminar("deuda", editar, eliminar) }
-            item { Destacado("Cronograma de cuotas") }
-            items(cuotas, key = { it.pago.id }) { cuota ->
-                val vencimiento = cuota.diaVencimiento(fecha)
-                Tarjeta(Modifier.fillMaxWidth(), relleno = 12, espacio = 8) {
-                    FilaDato(
-                        cuota.pago.etiquetaCuota(), "Vence el ${fechaEnPantalla(vencimiento)}", montoEnPantalla(cuota.pago.monto),
-                        "calendar", AzulNoche, FondoSelector,
-                    )
-                    EstadoVencimiento(vencimiento, fecha.hoy, cuota.pago.pagado)
-                    AccionVencimiento(cuota) { operar(cuota) }
+            item {
+                Tarjeta(Modifier.fillMaxWidth()) {
+                    Destacado("Cuotas pendientes")
+                    if (pendiente == null) {
+                        Etiqueta("Deuda saldada")
+                    } else {
+                        Etiqueta("${pendientes.size} de ${cuotas.size} pendientes")
+                        val vencimiento = pendiente.diaVencimiento(fecha)
+                        FilaDato(
+                            pendiente.pago.etiquetaCuota(), "Vence el ${fechaEnPantalla(vencimiento)}",
+                            montoEnPantalla(pendiente.pago.monto), "calendar", AzulNoche, FondoSelector,
+                        )
+                        EstadoVencimiento(vencimiento, fecha.hoy)
+                        if (pendientes.size > 1) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(onClick = { selector = SelectorCuotas.Elegir }) { Text("Elegir cuota") }
+                                TextButton(onClick = { selector = SelectorCuotas.PagarEnOrden }) { Text("Mostrar todas") }
+                            }
+                        }
+                        BotonPrincipal("Pagar cuota") { pagar(listOf(pendiente.pago.id), false) }
+                    }
                 }
             }
+            item {
+                Tarjeta(
+                    Modifier.fillMaxWidth(),
+                    alPulsar = {
+                        mostrarPagadas = !mostrarPagadas
+                        if (!mostrarPagadas) limpiarSeleccion()
+                    },
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Destacado("Cuotas pagadas")
+                        Etiqueta("${pagadas.size} de ${cuotas.size}")
+                    }
+                    Etiqueta(if (mostrarPagadas) "Ocultar cuotas pagadas" else "Mostrar cuotas pagadas")
+                }
+            }
+            if (mostrarPagadas) {
+                if (pagadas.isEmpty()) item { Etiqueta("Todavía no hay cuotas pagadas.") }
+                if (pagadas.any { it.pago.movimientoId != null }) item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        if (seleccionarPagadas) {
+                            Pildora("Cancelar selección", rol = Role.Button, alPulsar = ::limpiarSeleccion)
+                            Pildora("Deshacer pagos", habilitada = seleccionadas.isNotEmpty(), rol = Role.Button) {
+                                deshacer(seleccionadas)
+                            }
+                        } else {
+                            Pildora("Seleccionar pagos", rol = Role.Button) { seleccionarPagadas = true }
+                        }
+                    }
+                }
+                items(pagadas, key = { it.pago.id }) { cuota ->
+                    val id = cuota.pago.id
+                    val elegible = cuota.pago.movimientoId != null
+                    TarjetaCuotaPagada(
+                        cuota, fecha, seleccionarPagadas, id in pagadasElegidas,
+                        abrir = { verPagada(cuota) },
+                        marcar = { marcada ->
+                            if (elegible) pagadasElegidas = if (marcada) pagadasElegidas + id
+                                else pagadasElegidas.filterNot { it == id }.toIntArray()
+                        },
+                    )
+                }
+            }
+        }
+    }
+    selector?.let { modo ->
+        DialogoSeleccionCuotas(pendientes, fecha, modo, cerrar = { selector = null }) { ids ->
+            selector = null
+            if (modo == SelectorCuotas.Elegir) cuotaElegida = ids.single() else pagar(ids, true)
         }
     }
 }
@@ -467,9 +711,9 @@ private fun AccionVencimiento(fila: PagoConCategoria, operar: () -> Unit) {
 }
 
 internal fun PagoConCategoria.diaVencimiento(fecha: FechaLocal): LocalDate =
-    pago.fechaVencimiento.toInstant().atZone(fecha.zona).toLocalDate()
+    diaVencimiento(fecha.zona)
 
-private fun PagoPendiente.etiquetaCuota(): String =
+internal fun PagoPendiente.etiquetaCuota(): String =
     if (cuotaActual != null && totalCuotas != null) "Cuota $cuotaActual de $totalCuotas" else "Cuota"
 
 @Composable

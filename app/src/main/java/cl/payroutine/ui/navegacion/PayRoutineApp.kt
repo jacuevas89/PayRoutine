@@ -84,8 +84,8 @@ private const val CONSEJOS_AHORRO = "consejos-ahorro"
 private const val RECORDATORIOS = "recordatorios"
 private const val NOTIFICACIONES = "notificaciones"
 private const val CALENDARIO = "calendario"
-private const val HISTORIAL_PAGOS = "historial-pagos"
 private const val DETALLE_PAGO = "detalle-pago"
+private const val DETALLE_CUOTA_HISTORICA = "detalle-cuota-historica"
 private const val EDITAR_PAGO = "editar-pago"
 private const val DETALLE_MOVIMIENTO = "detalle-movimiento"
 private const val EDITAR_MOVIMIENTO = "editar-movimiento"
@@ -297,8 +297,7 @@ private fun NavegacionPrincipal(
     var filtrosMovimientos by rememberSaveable(usuario.id) { mutableStateOf(EstadoFiltrosMovimientos()) }
     val filtrosMovimientosActuales by rememberUpdatedState(filtrosMovimientos)
     val rutaActual = entradaActual?.destination?.route ?: Seccion.Inicio.ruta
-    val seccionActual = if (rutaActual == HISTORIAL_PAGOS) Seccion.Pagos
-        else Seccion.entries.firstOrNull { it.ruta == rutaActual }
+    val seccionActual = Seccion.entries.firstOrNull { it.ruta == rutaActual }
     val fondoSuperior = if (seccionActual == Seccion.Inicio) AzulNoche else Superficie
 
     // Los destinos salientes pueden seguir visibles durante la transición.
@@ -311,9 +310,18 @@ private fun NavegacionPrincipal(
         if (navegador.currentBackStackEntry === origen) navegador.popBackStack()
     }
 
+    fun irAlPagoOriginal(origen: NavBackStackEntry, pagoId: Int) {
+        val anterior = navegador.previousBackStackEntry
+        val anteriorId = anterior?.arguments?.getInt("id").takeIf { anterior?.destination?.route == "$DETALLE_PAGO/{id}" }
+        val obligacion = pagosActuales.pagos.firstOrNull { it.pago.id == pagoId }?.pago?.obligacionId
+        val mismaDeuda = obligacion != null && pagosActuales.cuotasPorObligacion[obligacion]
+            ?.any { it.pago.id == anteriorId } == true
+        if (anteriorId == pagoId || mismaDeuda) volver(origen)
+        else abrir(origen, "$DETALLE_PAGO/$pagoId")
+    }
+
     fun irA(origen: NavBackStackEntry?, seccion: Seccion) {
         if (origen == null || navegador.currentBackStackEntry !== origen || origen.destination.route == seccion.ruta) return
-        if (origen.destination.route == HISTORIAL_PAGOS && seccion == Seccion.Pagos) return
         navegador.navigate(seccion.ruta) {
             popUpTo(Seccion.Inicio.ruta) {
                 saveState = true
@@ -463,10 +471,14 @@ private fun NavegacionPrincipal(
                         fecha = fechaPagos,
                         reintentar = reintentarPagos,
                         verCalendario = { abrir(origen, CALENDARIO) },
-                        verHistorial = { abrir(origen, HISTORIAL_PAGOS) },
                         verPago = { abrir(origen, "$DETALLE_PAGO/$it") },
+                        verGasto = { abrir(origen, "$DETALLE_MOVIMIENTO/$it") },
+                        editarPago = { abrir(origen, "$EDITAR_PAGO/$it") },
+                        editarGasto = { abrir(origen, "$EDITAR_MOVIMIENTO/$it") },
                         operacion = estadoOperacion,
                         pagar = operacion::pagar,
+                        deshacer = operacion::deshacer,
+                        eliminar = operacion::eliminar,
                         limpiarOperacion = operacion::limpiar,
                     )
                 }
@@ -673,14 +685,6 @@ private fun NavegacionPrincipal(
                         verGasto = { abrir(origen, "$DETALLE_MOVIMIENTO/$it") },
                     ) { volver(origen) }
                 }
-                composable(HISTORIAL_PAGOS) { origen ->
-                    PantallaHistorialPagos(
-                        estado = pagosActuales,
-                        fecha = fechaPagos,
-                        reintentar = reintentarPagos,
-                        verGasto = { abrir(origen, "$DETALLE_MOVIMIENTO/$it") },
-                    ) { volver(origen) }
-                }
                 composable(
                     "$DETALLE_PAGO/{id}",
                     arguments = listOf(navArgument("id") { type = NavType.IntType }),
@@ -693,7 +697,21 @@ private fun NavegacionPrincipal(
                         estadoOperacion, operacion::pagar, operacion::deshacer, operacion::limpiar,
                         editar = { abrir(origen, "$EDITAR_PAGO/$it") },
                         eliminar = operacion::eliminar,
+                        pagarCuotasEnOrden = operacion::pagarCuotasEnOrden,
+                        deshacerCuotas = operacion::deshacerCuotas,
+                        verGasto = { abrir(origen, "$DETALLE_MOVIMIENTO/$it") },
+                        verCuotaHistorica = { abrir(origen, "$DETALLE_CUOTA_HISTORICA/$it") },
                     ) { volver(origen) }
+                }
+                composable(
+                    "$DETALLE_CUOTA_HISTORICA/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.IntType }),
+                ) { origen ->
+                    val id = requireNotNull(origen.arguments).getInt("id")
+                    val fila = pagosActuales.pagos.firstOrNull { it.pago.id == id && it.pago.pagado && it.pago.movimientoId == null }
+                    PantallaCuotaHistorica(fila, fechaPagos, pagosActuales.cargando,
+                        irAPago = { irAlPagoOriginal(origen, id) }, volver = { volver(origen) },
+                    )
                 }
                 composable(
                     "$EDITAR_PAGO/{id}",
@@ -733,6 +751,9 @@ private fun NavegacionPrincipal(
                         eliminar = { eliminacion.eliminar(id, fila?.pagoId) },
                         limpiarError = eliminacion::limpiarError,
                         confirmarAlAbrir = entrada.arguments?.getBoolean("eliminar") == true,
+                        irAPago = fila?.pagoId?.takeUnless { fila.pagoEliminado }?.let { pagoId ->
+                            { irAlPagoOriginal(entrada, pagoId) }
+                        },
                     ) { volver(entrada) }
                 }
             }

@@ -114,8 +114,59 @@ class NavegacionPayRoutineTest {
         deslizar("Pagos pendientes", avanzar = true)
         ver("Historial de pagos")
         compose.onNodeWithText("Resumen mensual").assertDoesNotExist()
+        deslizar("Historial de pagos", avanzar = true)
+        ver("Todos los pagos")
+        deslizar("Todos los pagos", avanzar = false)
         deslizar("Historial de pagos", avanzar = false)
         ver("Pagos pendientes")
+    }
+
+    @Test
+    fun pestañaTodosMantieneLasAccionesSegunEstadoYElDetalleVuelveAlPagoOriginal() {
+        val fechaPago = Date.from(fecha.hoy.atStartOfDay(fecha.zona).toInstant())
+        val gasto = inicio.movimientos.first().copy(
+            movimiento = inicio.movimientos.first().movimiento.copy(nombre = "Seguro pagado"),
+            pagoId = 82,
+        )
+        val datos = inicio.copy(movimientos = listOf(gasto))
+        val seguro = PagoPendiente(
+            id = 82, descripcion = "Seguro pagado", monto = gasto.movimiento.monto,
+            fechaVencimiento = fechaPago, esCuota = false, pagado = true, movimientoId = gasto.movimiento.id,
+        )
+        val luz = seguro.copy(id = 83, descripcion = "Luz pendiente", pagado = false, movimientoId = null)
+        val pagos = EstadoPagos(cargando = false, pagos = listOf(PagoConCategoria(seguro, "Servicios", fechaPago = fechaPago),
+            PagoConCategoria(luz, "Servicios")))
+        compose.setContent {
+            PayRoutineTheme {
+                NavegacionPayRoutine(EstadoPerfil(cargando = false, usuario = usuario), datos, {}, registrar = { _, _ -> },
+                    estadoPagos = pagos,
+                )
+            }
+        }
+        tocar("Pagos")
+        tocar("Pagados")
+        tocar("Seguro pagado")
+        ver("Detalle de pago realizado")
+        tocar("Ir a pago")
+        ver("Detalle del pago")
+        volver()
+        volver()
+
+        tocar("Todos")
+        val pagado = compose.onNode(hasText("Seguro pagado") and hasClickAction())
+        pagado.performTouchInput { swipeRight() }
+        compose.onNodeWithContentDescription("Deshacer pago").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Editar").performClick()
+        ver("Editar fecha y nota")
+        volver()
+
+        val pendiente = compose.onNode(hasText("Luz pendiente") and hasClickAction())
+        pendiente.performTouchInput { swipeRight() }
+        compose.onNodeWithContentDescription("Eliminar").performClick()
+        ver("¿Eliminar pago?")
+        tocar("Cancelar")
+        pendiente.performClick()
+        ver("Detalle del pago")
     }
 
     private fun deslizar(texto: String, avanzar: Boolean) {

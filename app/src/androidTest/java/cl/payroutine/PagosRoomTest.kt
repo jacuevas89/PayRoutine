@@ -252,6 +252,42 @@ class PagosRoomTest {
     }
 
     @Test
+    fun registraCuotasPendientesEnOrdenYDeshaceUnLoteEnUnaTransaccion() = runBlocking {
+        val base = Room.inMemoryDatabaseBuilder(contexto, BaseDatosPayRoutine::class.java).build()
+        try {
+            val repositorio = RepositorioFinanzas(base)
+            val hoy = LocalDate.now()
+            val cronograma = generarCronogramaCuotas(36000, 3, hoy, PeriodicidadCuotas.Mensual, AjusteCuota.Ultima)
+            repositorio.registrarDeuda(NuevaDeudaEnCuotas("Seguro", 36000, null, 0, cronograma))
+            val cuotas = repositorio.observarPagos().first()
+            val obligacion = requireNotNull(cuotas.first().obligacionId)
+            val ids = cuotas.map { it.id }
+            assertTrue(runCatching {
+                repositorio.pagarVencimientos(listOf(ids.first(), ids.last()), hoy, "", obligacionOrdenada = obligacion)
+            }.exceptionOrNull() is IllegalArgumentException)
+            assertTrue(repositorio.observarMovimientos().first().isEmpty())
+            repositorio.pagarVencimientos(ids.take(2), hoy, "Comprobante", obligacionOrdenada = obligacion)
+            val pagadas = repositorio.observarPagos().first().filter { it.pagado }
+            val referencias = pagadas.map { it.id to requireNotNull(it.movimientoId) }
+            assertEquals(ids.take(2), referencias.map { it.first })
+
+            val sqlite = base.openHelper.writableDatabase
+            sqlite.execSQL("""CREATE TRIGGER fallo_deshacer_cuota BEFORE DELETE ON Movimiento
+                WHEN OLD.id = ${referencias.last().second} BEGIN SELECT RAISE(ABORT, 'Prueba'); END""")
+            assertTrue(runCatching { repositorio.deshacerCuotas(obligacion, referencias) }.exceptionOrNull() is SQLiteException)
+            assertEquals(pagadas, repositorio.observarPagos().first().filter { it.pagado })
+            assertEquals(2, repositorio.observarMovimientos().first().size)
+            sqlite.execSQL("DROP TRIGGER fallo_deshacer_cuota")
+
+            repositorio.deshacerCuotas(obligacion, referencias)
+            assertEquals(ids, repositorio.observarPagosPendientes().first().map { it.pago.id })
+            assertTrue(repositorio.observarMovimientos().first().isEmpty())
+        } finally {
+            base.close()
+        }
+    }
+
+    @Test
     fun registraYPagaCuotasSinCategoriaConUnGastoPorVencimiento() = runBlocking {
         val base = Room.inMemoryDatabaseBuilder(contexto, BaseDatosPayRoutine::class.java).build()
         try {
@@ -299,7 +335,7 @@ class PagosRoomTest {
             assertEquals(33332L, cuotas.filter { it.pago.pagado }.sumOf { it.pago.monto.toLong() })
             assertEquals(66668L, estado.pendientes.sumOf { it.pago.monto.toLong() })
             assertEquals((5..12).toList(), estado.pendientes.map { it.pago.cuotaActual })
-            assertEquals("Deuda anterior", estado.deudasSaldadas.single().nombreObligacion)
+            assertEquals("Deuda anterior", estado.obligaciones.single { it.realizadas == it.vencimientos.size }.nombre)
             val inicio = repositorio.observarInicio(flowOf(FechaLocal(hoy, zona))).first()
             assertEquals(5, inicio.pagosPendientes.single().pago.cuotaActual)
             assertTrue(repositorio.observarMovimientos().first().isEmpty())

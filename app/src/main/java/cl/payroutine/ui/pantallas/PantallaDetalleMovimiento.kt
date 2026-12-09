@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,6 +30,7 @@ internal fun PantallaDetalleMovimiento(
     eliminar: () -> Unit,
     limpiarError: () -> Unit,
     confirmarAlAbrir: Boolean = false,
+    irAPago: (() -> Unit)? = null,
     volver: () -> Unit,
 ) {
     var confirmar by rememberSaveable { mutableStateOf(confirmarAlAbrir) }
@@ -38,7 +40,7 @@ internal fun PantallaDetalleMovimiento(
     val bloqueado = eliminando || estadoEliminacion == EstadoEliminacionMovimiento.Eliminado
     BackHandler(enabled = eliminando) {}
     Column(Modifier.fillMaxSize()) {
-        Cabecera("Detalle", volver = { if (!bloqueado) volver() })
+        Cabecera(if (vinculado) "Detalle de pago realizado" else "Detalle", volver = { if (!bloqueado) volver() })
         Cuerpo(Modifier.weight(1f), espacio = 14) {
             if (zona == null) {
                 Etiqueta("Cargando movimiento…")
@@ -77,6 +79,9 @@ internal fun PantallaDetalleMovimiento(
                 }
             }
             if (pagoEliminado) Etiqueta("El pago original fue eliminado. Este gasto se conservó en el historial.")
+            if (vinculado && !pagoEliminado && irAPago != null) {
+                OutlinedButton(onClick = irAPago, enabled = !bloqueado, modifier = Modifier.fillMaxWidth()) { Text("Ir a pago") }
+            }
             BotonPrincipal(if (vinculado) "Editar fecha y nota" else "Editar movimiento", habilitado = !bloqueado, alPulsar = editar)
             if (!pagoEliminado) TextButton(
                 onClick = {

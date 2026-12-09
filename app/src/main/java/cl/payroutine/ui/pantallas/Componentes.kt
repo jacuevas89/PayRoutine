@@ -225,7 +225,12 @@ internal fun Pildora(
 }
 
 @Composable
-internal fun Segmentos(opciones: List<String>, activa: Int, seleccionar: ((Int) -> Unit)? = null) {
+internal fun Segmentos(
+    opciones: List<String>,
+    activa: Int,
+    pesos: List<Float> = emptyList(),
+    seleccionar: ((Int) -> Unit)? = null,
+) {
     val oscuro = TemaActual == TemaVisual.Oscuro
     val fondoActivo = if (oscuro) AzulNoche else Superficie
     val textoActivo = if (oscuro) TextoSobreAcento else AzulNoche
@@ -241,7 +246,7 @@ internal fun Segmentos(opciones: List<String>, activa: Int, seleccionar: ((Int) 
         opciones.forEachIndexed { indice, opcion ->
             val forma = RoundedCornerShape(9.dp)
             Box(
-                Modifier.weight(1f).heightIn(min = 37.dp).clip(forma)
+                Modifier.weight(pesos.getOrElse(indice) { 1f }).heightIn(min = 37.dp).clip(forma)
                     .background(if (indice == activa) fondoActivo else Color.Transparent)
                     .then(if (seleccionar == null) Modifier else Modifier.selectable(indice == activa, role = Role.Tab) {
                         seleccionar(indice)

@@ -85,5 +85,70 @@ class EdicionPagosPantallaTest {
         assertEquals(EliminacionPago.DeshacerPagos, decision)
     }
 
+    @Test
+    fun permiteElegirUnaCuotaOPagarElTramoInicialDeLasPendientes() {
+        var individual = emptyList<Int>()
+        var lote = emptyList<Int>()
+        compose.setContent {
+            PayRoutineTheme {
+                PantallaDetallePago(estado, 4, fecha, {}, EstadoOperacionPago(),
+                    pagar = { ids, _, _ -> individual = ids }, deshacer = { _, _ -> }, limpiarOperacion = {}, editar = {},
+                    eliminar = { _, _ -> }, pagarCuotasEnOrden = { _, ids, _, _ -> lote = ids }, volver = {})
+            }
+        }
+        val lista = compose.onNode(hasScrollToIndexAction())
+        lista.performScrollToNode(hasText("Cuota 3 de 5"))
+        compose.onNodeWithText("Cuota 3 de 5").assertIsDisplayed()
+        compose.onNodeWithText("Elegir cuota").performClick()
+        compose.onNodeWithText("Cuota 4 de 5").performClick()
+        compose.onNodeWithText("Pagar cuota").performClick()
+        compose.onNodeWithText("Confirmar").performClick()
+        assertEquals(listOf(4), individual)
+        compose.onNodeWithText("Cancelar").performClick()
+
+        compose.onNodeWithText("Mostrar todas").performClick()
+        compose.onNodeWithText("Cuota 5 de 5").performClick()
+        compose.onNodeWithText("Cuota 3 de 5").assertIsOn()
+        compose.onNodeWithText("Cuota 5 de 5").performClick().assertIsOff()
+        compose.onNodeWithText("Pagar cuotas").performClick()
+        compose.onNodeWithText("Confirmar pagos").assertIsDisplayed()
+        compose.onNodeWithText("Confirmar").performClick()
+        assertEquals(listOf(3, 4), lote)
+    }
+
+    @Test
+    fun despliegaCuotasPagadasAbreElGastoYConfirmaElDeshacerMultiple() {
+        var gasto: Int? = null
+        var deshechas = emptyList<Pair<Int, Int>>()
+        compose.setContent {
+            PayRoutineTheme {
+                PantallaDetallePago(estado, 3, fecha, {}, EstadoOperacionPago(),
+                    pagar = { _, _, _ -> }, deshacer = { _, _ -> }, limpiarOperacion = {}, editar = {},
+                    eliminar = { _, _ -> }, verGasto = { gasto = it }, deshacerCuotas = { _, pagos -> deshechas = pagos },
+                    volver = {})
+            }
+        }
+        val lista = compose.onNode(hasScrollToIndexAction())
+        lista.performScrollToNode(hasText("Cuotas pagadas"))
+        compose.onNodeWithText("Cuota 1 de 5").assertDoesNotExist()
+        compose.onNodeWithText("Mostrar cuotas pagadas").performClick()
+        lista.performScrollToNode(hasText("Cuota 1 de 5"))
+        compose.onNodeWithText("Cuota 1 de 5").performClick()
+        assertEquals(101, gasto)
+        lista.performScrollToNode(hasText("Seleccionar pagos"))
+        compose.onNodeWithText("Seleccionar pagos").performClick()
+        compose.onNodeWithText("Deshacer pagos").assertIsNotEnabled()
+        for (numero in 1..2) {
+            lista.performScrollToNode(hasText("Cuota $numero de 5"))
+            compose.onNodeWithText("Cuota $numero de 5").performClick().assertIsOn()
+        }
+        lista.performScrollToNode(hasText("Deshacer pagos"))
+        compose.onNodeWithText("Deshacer pagos").performClick()
+        compose.onNodeWithText("¿Deshacer pagos?").assertIsDisplayed()
+        assertEquals(emptyList<Pair<Int, Int>>(), deshechas)
+        compose.onNode(hasText("Deshacer pagos") and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(listOf(1 to 101, 2 to 102), deshechas)
+    }
+
     private fun LocalDate.aFecha(): Date = Date.from(atStartOfDay(fecha.zona).toInstant())
 }

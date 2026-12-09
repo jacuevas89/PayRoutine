@@ -64,7 +64,7 @@ class RegistroPagoPantallaTest {
             PayRoutineTheme {
                 PantallaPagos(
                     estado = EstadoPagos(cargando = false, pagos = listOf(PagoConCategoria(pago, null))),
-                    fecha = fecha, reintentar = {}, verCalendario = {}, verHistorial = {},
+                    fecha = fecha, reintentar = {}, verCalendario = {},
                     verPago = { abrioDetalle = true },
                     pagar = { ids, _, _ -> pagados = ids },
                 )
@@ -94,7 +94,7 @@ class RegistroPagoPantallaTest {
             PayRoutineTheme {
                 PantallaPagos(
                     estado = EstadoPagos(cargando = false, pagos = filas),
-                    fecha = fecha, reintentar = {}, verCalendario = {}, verHistorial = {}, verPago = {},
+                    fecha = fecha, reintentar = {}, verCalendario = {}, verPago = {},
                     pagar = { ids, dia, _ -> guardado = ids to dia },
                 )
             }
@@ -150,7 +150,6 @@ class RegistroPagoPantallaTest {
                     fecha = fecha,
                     reintentar = {},
                     verCalendario = {},
-                    verHistorial = {},
                     verPago = {},
                 )
             }

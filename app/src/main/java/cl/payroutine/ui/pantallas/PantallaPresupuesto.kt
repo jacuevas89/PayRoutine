@@ -57,7 +57,7 @@ internal fun PantallaPresupuesto(
         Cabecera("Presupuesto mensual", accion = if (presupuesto == null) null else "Editar", alAccionar = editar)
         Cuerpo(Modifier.weight(1f)) {
             SelectorMes(mesEnPantalla(mes.atDay(1)), { elegirPeriodo(mes.minusMonths(1)) },
-                { elegirPeriodo(mes.plusMonths(1)) }, { selector = true })
+                { elegirPeriodo(mes.plusMonths(1)) }) { selector = true }
             when {
                 cargando -> Etiqueta("Cargando presupuesto…")
                 presupuesto == null -> {
@@ -216,7 +216,7 @@ internal fun PantallaConfigurarPresupuesto(
             Cabecera("Configura tu presupuesto")
             Cuerpo(Modifier.weight(1f)) {
                 SelectorMes(mesEnPantalla(mes.atDay(1)), { elegirPeriodo(mes.minusMonths(1)) },
-                    { elegirPeriodo(mes.plusMonths(1)) }, { selector = true })
+                    { elegirPeriodo(mes.plusMonths(1)) }) { selector = true }
                 Tarjeta(Modifier.fillMaxWidth()) {
                     BotonPrincipal("Presupuesto general", habilitado = estado != OperacionPresupuesto.Guardando) {
                         modo = ModalidadPresupuesto.General

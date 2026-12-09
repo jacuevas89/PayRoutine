@@ -31,8 +31,16 @@ internal class OperacionPagoViewModel(aplicacion: Application) : AndroidViewMode
         repositorio.pagarVencimientos(ids, fecha, nota)
     }
 
+    fun pagarCuotasEnOrden(obligacionId: Int, ids: List<Int>, fecha: LocalDate, nota: String) = ejecutar {
+        repositorio.pagarVencimientos(ids, fecha, nota, obligacionOrdenada = obligacionId)
+    }
+
     fun deshacer(id: Int, movimientoId: Int) = ejecutar {
         repositorio.deshacerPago(id, movimientoId)
+    }
+
+    fun deshacerCuotas(obligacionId: Int, pagos: List<Pair<Int, Int>>) = ejecutar {
+        repositorio.deshacerCuotas(obligacionId, pagos)
     }
 
     fun editarPago(anterior: PagoPendiente, datos: NuevoPagoUnico, zona: ZoneId) = ejecutar {

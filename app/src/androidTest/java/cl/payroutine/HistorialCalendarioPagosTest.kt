@@ -7,7 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import cl.payroutine.datos.local.dao.PagoConCategoria
 import cl.payroutine.datos.local.entidad.PagoPendiente
 import cl.payroutine.ui.pantallas.PantallaCalendario
-import cl.payroutine.ui.pantallas.PantallaHistorialPagos
+import cl.payroutine.ui.pantallas.PantallaPagos
 import cl.payroutine.ui.pantallas.fechaEnPantalla
 import cl.payroutine.ui.pantallas.montoEnPantalla
 import cl.payroutine.ui.theme.PayRoutineTheme
@@ -77,15 +77,22 @@ class HistorialCalendarioPagosTest {
     fun historialFiltraPorMesYAnioDePagoYAbreElGastoVinculado() {
         var gastoAbierto: Int? = null
         compose.setContent {
-            PayRoutineTheme { PantallaHistorialPagos(estado, fecha, {}, { gastoAbierto = it }) {} }
+            PayRoutineTheme {
+                PantallaPagos(estado, fecha, reintentar = {}, verCalendario = {}, verPago = {}, verGasto = { gastoAbierto = it })
+            }
         }
+        compose.onNodeWithText("Pagados").performClick()
+        compose.onNodeWithContentDescription("Elegir período de pagos").performClick()
+        compose.onNodeWithContentDescription("Elegir período").performClick()
+        compose.onNodeWithText("Mes y año").performClick()
+        compose.onNodeWithText("Aplicar").performClick()
         compose.onNodeWithText("Enero 2027").assertIsDisplayed()
         compose.onNodeWithText("2 pagos realizados").assertIsDisplayed()
         compose.onNodeWithText(montoEnPantalla(20000)).assertIsDisplayed()
         compose.onNodeWithText("Pago anticipado").assertDoesNotExist()
         compose.onNodeWithText("Cuota histórica").assertDoesNotExist()
 
-        compose.onNodeWithContentDescription("Elegir mes y año").performClick()
+        compose.onNodeWithContentDescription("Elegir período de pagos").performClick()
         compose.onNodeWithContentDescription("Elegir año").performClick()
         compose.onNodeWithText("2026").performClick()
         compose.onNodeWithContentDescription("Elegir mes").performClick()
@@ -96,7 +103,7 @@ class HistorialCalendarioPagosTest {
         compose.onAllNodesWithText(montoEnPantalla(12000)).assertCountEquals(2)
         compose.onNodeWithText("Pago atrasado").assertDoesNotExist()
 
-        compose.onNodeWithContentDescription("Elegir mes y año").performClick()
+        compose.onNodeWithContentDescription("Elegir período de pagos").performClick()
         compose.onNodeWithContentDescription("Elegir mes").performClick()
         compose.onNodeWithText("Octubre").performScrollTo().performClick()
         compose.onNodeWithText("Cancelar").performClick()

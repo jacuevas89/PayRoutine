@@ -39,9 +39,11 @@ internal data class EstadoPagos(
     val cuotasPorObligacion = pagos.filter { it.pago.esCuota && it.pago.obligacionId != null && !it.obligacionEliminada }
         .groupBy { it.pago.obligacionId }
         .filterValues { it.size >= 2 }
-    val deudasSaldadas = cuotasPorObligacion.values.mapNotNull { cuotas ->
-        cuotas.firstOrNull()?.takeIf { cuotas.all { fila -> fila.pago.pagado } }
-    }
+    val obligaciones = (
+        cuotasPorObligacion.values.map { ObligacionEnPagos(it.minBy { fila -> fila.pago.id }, it) } +
+            pagos.filterNot { it.obligacionEliminada || (it.pago.esCuota && it.pago.obligacionId in cuotasPorObligacion) }
+                .map { ObligacionEnPagos(it, listOf(it)) }
+        ).sortedBy { it.principal.pago.id }
 
     fun realizados(zona: ZoneId): List<PagoRealizado> = pagos.mapNotNull { fila ->
         val movimientoId = fila.pago.movimientoId ?: return@mapNotNull null
