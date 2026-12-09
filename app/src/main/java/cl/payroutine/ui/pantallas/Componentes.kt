@@ -22,6 +22,7 @@ import cl.payroutine.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.payroutine.datos.local.TemaVisual
@@ -199,6 +200,7 @@ internal fun Pildora(
     unaLinea: Boolean = false,
     rol: Role = Role.RadioButton,
     habilitada: Boolean = true,
+    rellenoHorizontal: Dp = 14.dp,
     alPulsar: (() -> Unit)? = null,
 ) {
     Surface(
@@ -209,7 +211,7 @@ internal fun Pildora(
         border = if (activa) null else BorderStroke(1.dp, Borde),
     ) {
         Text(
-            texto, Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            texto, Modifier.padding(horizontal = rellenoHorizontal, vertical = 8.dp),
             color = when {
                 activa -> TextoSobreAcento
                 !habilitada -> TextoSecundario

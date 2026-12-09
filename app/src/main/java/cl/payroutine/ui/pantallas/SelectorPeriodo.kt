@@ -101,11 +101,11 @@ internal fun SelectorPeriodoPagos(periodo: PeriodoPagos, actual: YearMonth, cerr
         containerColor = Superficie,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CampoPeriodo("Período", tipo, TipoPeriodoPagos.entries, TipoPeriodoPagos::etiqueta) { tipo = it }
+                SelectorDesplegable("Período", tipo, TipoPeriodoPagos.entries, TipoPeriodoPagos::etiqueta) { tipo = it }
                 if (tipo == TipoPeriodoPagos.Mes || tipo == TipoPeriodoPagos.Anio) {
-                    CampoPeriodo("Año", anio, anios, Int::toString) { anio = it }
+                    SelectorDesplegable("Año", anio, anios, Int::toString) { anio = it }
                 }
-                if (tipo == TipoPeriodoPagos.Mes) CampoPeriodo("Mes", mes, Month.entries, ::nombreMesEnPantalla) { mes = it }
+                if (tipo == TipoPeriodoPagos.Mes) SelectorDesplegable("Mes", mes, Month.entries, ::nombreMesEnPantalla) { mes = it }
             }
         },
         confirmButton = {
@@ -134,8 +134,8 @@ internal fun SelectorPeriodo(periodo: YearMonth, cerrar: () -> Unit, elegir: (Ye
         containerColor = Superficie,
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CampoPeriodo("Año", anio, anios, Int::toString) { anio = it }
-                CampoPeriodo("Mes", mes, Month.entries, ::nombreMesEnPantalla) { mes = it }
+                SelectorDesplegable("Año", anio, anios, Int::toString) { anio = it }
+                SelectorDesplegable("Mes", mes, Month.entries, ::nombreMesEnPantalla) { mes = it }
             }
         },
         confirmButton = { TextButton(onClick = { elegir(YearMonth.of(anio, mes)) }) { Text("Aplicar") } },
@@ -145,11 +145,13 @@ internal fun SelectorPeriodo(periodo: YearMonth, cerrar: () -> Unit, elegir: (Ye
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T> CampoPeriodo(
+internal fun <T> SelectorDesplegable(
     etiqueta: String,
     seleccionado: T,
     opciones: List<T>,
     formato: (T) -> String,
+    habilitado: Boolean = true,
+    descripcion: String = "Elegir ${etiqueta.lowercase()}",
     elegir: (T) -> Unit,
 ) {
     var abierto by rememberSaveable { mutableStateOf(false) }
@@ -161,21 +163,22 @@ private fun <T> CampoPeriodo(
         if (abierto) desplazamiento.scrollTo(posicion)
     }
 
-    ExposedDropdownMenuBox(expanded = abierto, onExpandedChange = { abierto = it }) {
+    ExposedDropdownMenuBox(expanded = abierto && habilitado, onExpandedChange = { abierto = it && habilitado }) {
         OutlinedTextField(
             value = formato(seleccionado),
             onValueChange = {},
             readOnly = true,
+            enabled = habilitado,
             singleLine = true,
             label = { Text(etiqueta) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = abierto) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = abierto && habilitado) },
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .semantics { contentDescription = "Elegir ${etiqueta.lowercase()}" },
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = habilitado)
+                .semantics { contentDescription = descripcion },
         )
         ExposedDropdownMenu(
-            expanded = abierto,
+            expanded = abierto && habilitado,
             onDismissRequest = { abierto = false },
             modifier = Modifier.heightIn(max = 256.dp),
             scrollState = desplazamiento,
