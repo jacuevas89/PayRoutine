@@ -80,7 +80,7 @@ class RegistroMovimientosPantallasTest {
     }
 
     @Test
-    fun edicionPrecargaLosCamposYFormateaLosPesos() {
+    fun edicionPrecargaLosCamposYPermiteQuitarLaCategoria() {
         val dia = LocalDate.now().minusDays(1)
         val anterior = runBlocking {
             val transporte = repositorio.observarCategorias().first().single { it.nombre == "Transporte" }
@@ -112,9 +112,13 @@ class RegistroMovimientosPantallasTest {
         campo("Nota (opcional)").performScrollTo().assertTextContains("Al centro")
 
         campo("Monto").performScrollTo().performTextReplacement("1300")
+        compose.onNodeWithText("Transporte").performScrollTo().performClick().assertIsNotSelected()
         compose.onNodeWithText("Guardar cambios").performClick()
         compose.waitUntil(10000) { registro.estado.value.idGuardado != null }
-        assertEquals(anterior.copy(monto = 1300L), runBlocking { repositorio.observarMovimientos().first().single() })
+        assertEquals(
+            anterior.copy(monto = 1300L, categoriaId = null),
+            runBlocking { repositorio.observarMovimientos().first().single() },
+        )
     }
 
     @Test
@@ -161,8 +165,9 @@ class RegistroMovimientosPantallasTest {
         compose.onNodeWithText(fechaEnPantalla(hoy.withDayOfMonth(1))).assertExists()
         compose.onNodeWithText("Guardar gasto").performClick()
         compose.waitUntil(10000) { registro.estado.value.idGuardado != null }
-        val fecha = runBlocking { repositorio.observarMovimientos().first().single().fecha }
-        assertEquals(hoy.withDayOfMonth(1), fecha.toInstant().atZone(ZoneId.systemDefault()).toLocalDate())
+        val movimiento = runBlocking { repositorio.observarMovimientos().first().single() }
+        assertEquals(hoy.withDayOfMonth(1), movimiento.fecha.toInstant().atZone(ZoneId.systemDefault()).toLocalDate())
+        assertNull(movimiento.categoriaId)
     }
 
     @Test

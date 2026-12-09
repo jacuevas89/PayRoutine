@@ -19,6 +19,9 @@ interface PresupuestoDao {
     @Query("SELECT * FROM Presupuesto WHERE anio = :anio AND mes = :mes AND categoria_id IS NULL")
     suspend fun sinCategoria(anio: Int, mes: Int): List<Presupuesto>
 
+    @Query("UPDATE Presupuesto SET categoria_id = NULL WHERE categoria_id = :categoriaId")
+    suspend fun desvincularCategoria(categoriaId: Int)
+
     @Insert
     suspend fun insertarTodos(entidades: List<Presupuesto>)
 

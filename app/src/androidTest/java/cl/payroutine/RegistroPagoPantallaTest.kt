@@ -41,6 +41,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Date
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,7 +52,7 @@ class RegistroPagoPantallaTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun marcaPagadoDesdeLaTarjetaSinAbrirElDetalle() {
+    fun marcaPagadoSinCategoriaDesdeLaTarjetaSinAbrirElDetalle() {
         val fecha = FechaLocal(LocalDate.of(2026, 11, 29), ZoneOffset.UTC)
         val pago = PagoPendiente(
             id = 7, descripcion = "Internet", monto = 12000L, esCuota = false, pagado = false,
@@ -62,8 +63,8 @@ class RegistroPagoPantallaTest {
         compose.setContent {
             PayRoutineTheme {
                 PantallaPagos(
-                    estado = EstadoPagos(cargando = false, pagos = listOf(PagoConCategoria(pago, "Servicios"))),
-                    fecha = fecha, reintentar = {}, verCalendario = {}, verHistorial = {},
+                    estado = EstadoPagos(cargando = false, pagos = listOf(PagoConCategoria(pago, null))),
+                    fecha = fecha, reintentar = {}, verCalendario = {},
                     verPago = { abrioDetalle = true },
                     pagar = { ids, _, _ -> pagados = ids },
                 )
@@ -86,19 +87,20 @@ class RegistroPagoPantallaTest {
             PagoConCategoria(PagoPendiente(
                 id = indice + 1, descripcion = nombre, monto = monto, esCuota = false, pagado = false,
                 fechaVencimiento = Date.from(dia.atStartOfDay(fecha.zona).toInstant()),
-            ), "Servicios")
+            ), if (indice == 0) null else "Servicios")
         }
         var guardado: Pair<List<Int>, LocalDate>? = null
         compose.setContent {
             PayRoutineTheme {
                 PantallaPagos(
                     estado = EstadoPagos(cargando = false, pagos = filas),
-                    fecha = fecha, reintentar = {}, verCalendario = {}, verHistorial = {}, verPago = {},
+                    fecha = fecha, reintentar = {}, verCalendario = {}, verPago = {},
                     pagar = { ids, dia, _ -> guardado = ids to dia },
                 )
             }
         }
 
+        mostrarTodosLosPeriodos()
         val botonSeleccion = compose.onNodeWithText("Selección múltiple")
         val posicionSeleccion = botonSeleccion.getUnclippedBoundsInRoot().top
         botonSeleccion.performClick()
@@ -149,12 +151,12 @@ class RegistroPagoPantallaTest {
                     fecha = fecha,
                     reintentar = {},
                     verCalendario = {},
-                    verHistorial = {},
                     verPago = {},
                 )
             }
         }
 
+        mostrarTodosLosPeriodos()
         val casos = listOf(
             -1L to "Vencido",
             0L to "Vence hoy",
@@ -180,7 +182,7 @@ class RegistroPagoPantallaTest {
             PayRoutineTheme {
                 PantallaCronogramaCuotas(
                     cuotas = cuotas, montoTotal = 2000, cuotasPagadas = 1,
-                    categoriaDisponible = true, estado = EstadoRegistroPago(),
+                    estado = EstadoRegistroPago(),
                     cambiarCuota = { i, cuota -> cuotas = cuotas.toMutableList().apply { this[i] = cuota } },
                     guardar = { guardado = it }, volver = {},
                 )
@@ -197,7 +199,7 @@ class RegistroPagoPantallaTest {
 
     @Test
     @OptIn(ExperimentalMaterial3Api::class)
-    fun exigeUnaCategoriaDeGastoYUnVencimientoYGuardaUnaSolaVez() {
+    fun exigeVencimientoYGuardaSinCategoriaUnaSolaVez() {
         val contexto = InstrumentationRegistry.getInstrumentation().targetContext
         val base = Room.inMemoryDatabaseBuilder(contexto, BaseDatosPayRoutine::class.java).build()
         try {
@@ -215,7 +217,6 @@ class RegistroPagoPantallaTest {
             compose.waitUntil(10000) { compose.onAllNodesWithText("Servicios").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Sueldo").assertDoesNotExist()
             compose.onNodeWithText("Guardar pago pendiente").performClick()
-            compose.onNodeWithText("Selecciona una categoría de gasto").assertExists()
             compose.onNodeWithText("Selecciona la fecha de vencimiento").assertExists()
             assertEquals(0, runBlocking { repositorio.observarPagos().first().size })
 
@@ -231,7 +232,9 @@ class RegistroPagoPantallaTest {
             compose.onNode(hasText(descripcion, substring = true) and hasClickAction()).performClick()
             compose.onNodeWithText("Aceptar").performClick()
             compose.onNodeWithText(fechaEnPantalla(vencimiento)).assertExists()
-            compose.onNodeWithText("Servicios").performScrollTo().performClick()
+            val servicios = compose.onNodeWithText("Servicios").performScrollTo().assertIsNotSelected()
+            servicios.performClick().assertIsSelected()
+            servicios.performClick().assertIsNotSelected()
 
             val guardar = compose.onNodeWithText("Guardar pago pendiente").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
             compose.runOnIdle { guardar(); guardar() }
@@ -239,11 +242,18 @@ class RegistroPagoPantallaTest {
             compose.waitUntil(10000) { registro.estado.value.idGuardado != null }
             val fila = runBlocking { repositorio.observarPagosPendientes().first().single() }
             assertEquals("Internet", fila.pago.descripcion)
-            assertEquals("Servicios", fila.nombreCategoria)
+            assertNull(fila.nombreCategoria)
             assertEquals(24990L, fila.pago.monto)
             assertEquals(vencimiento, fila.pago.fechaVencimiento.toInstant().atZone(ZoneId.systemDefault()).toLocalDate())
         } finally {
             base.close()
         }
+    }
+
+    private fun mostrarTodosLosPeriodos() {
+        compose.onNodeWithContentDescription("Elegir período de pagos").performClick()
+        compose.onNodeWithContentDescription("Elegir período").performClick()
+        compose.onNodeWithText("Todos los períodos").performClick()
+        compose.onNodeWithText("Aplicar").performClick()
     }
 }

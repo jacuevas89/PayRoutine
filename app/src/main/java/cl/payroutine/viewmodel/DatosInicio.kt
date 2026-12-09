@@ -2,6 +2,7 @@ package cl.payroutine.viewmodel
 
 import cl.payroutine.datos.local.dao.MovimientoConCategoria
 import cl.payroutine.datos.local.entidad.PagoPendiente
+import cl.payroutine.datos.local.entidad.Usuario
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.YearMonth
@@ -22,6 +23,8 @@ internal data class DatosInicio(
     val gastos: BigDecimal,
     val pagosPendientes: List<PagoEnInicio>,
     val movimientos: List<MovimientoConCategoria>,
+    val mostrarBienvenidaPagos: Boolean = false,
+    val mostrarBienvenidaMovimientos: Boolean = false,
 ) {
     val saldo = ingresos - gastos
     val recientes = movimientos.take(3)
@@ -32,6 +35,7 @@ internal fun calcularInicio(
     fecha: FechaLocal,
     movimientos: List<MovimientoConCategoria>,
     pagos: List<PagoPendiente>,
+    usuario: Usuario? = null,
 ): DatosInicio {
     val mes = YearMonth.from(fecha.hoy)
     val importes = calcularImportes(movimientosDelMes(movimientos, mes, fecha.zona))
@@ -46,5 +50,9 @@ internal fun calcularInicio(
         .take(3)
         .toList()
 
-    return DatosInicio(fecha, importes.ingresos, importes.gastos, pendientes, movimientos)
+    return DatosInicio(
+        fecha, importes.ingresos, importes.gastos, pendientes, movimientos,
+        mostrarBienvenidaPagos = usuario?.haRegistradoPagos == false && pagos.isEmpty(),
+        mostrarBienvenidaMovimientos = usuario?.haRegistradoMovimientos == false && movimientos.isEmpty(),
+    )
 }

@@ -1,11 +1,16 @@
 package cl.payroutine
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cl.payroutine.datos.local.dao.MovimientoConCategoria
 import cl.payroutine.datos.local.dao.PagoConCategoria
@@ -16,6 +21,7 @@ import cl.payroutine.datos.local.entidad.Usuario
 import cl.payroutine.ui.navegacion.NavegacionPayRoutine
 import cl.payroutine.ui.pantallas.fechaEnPantalla
 import cl.payroutine.ui.pantallas.montoEnPantalla
+import cl.payroutine.ui.pantallas.rangoEnPantalla
 import cl.payroutine.ui.theme.PayRoutineTheme
 import cl.payroutine.viewmodel.EstadoPerfil
 import cl.payroutine.viewmodel.EstadoEdicionPerfil
@@ -24,8 +30,11 @@ import cl.payroutine.viewmodel.EstadoPagos
 import cl.payroutine.viewmodel.FechaLocal
 import cl.payroutine.viewmodel.calcularInicio
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.Date
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,20 +45,95 @@ class NavegacionPayRoutineTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun lasGuiasDeInicioAcompananLosEnlacesYSeOcultanPorSeparado() {
+        var perfil by mutableStateOf(usuario)
+        compose.setContent {
+            PayRoutineTheme {
+                NavegacionPayRoutine(
+                    EstadoPerfil(cargando = false, usuario = perfil),
+                    calcularInicio(fecha, emptyList(), emptyList(), perfil), {}, registrar = { _, _ -> },
+                )
+            }
+        }
+        compose.onNodeWithText("Añade tu primer pago").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Añade tu primer gasto o ingreso").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("Ver pagos") and hasClickAction()).performScrollTo().performClick()
+        ver("Pagos pendientes")
+        ver("Noviembre 2026")
+        tocar("Inicio")
+        compose.onNode(hasText("Ver todos") and hasClickAction()).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Elegir mes y año").assertIsDisplayed()
+        tocar("Inicio")
+
+        compose.runOnIdle { perfil = perfil.copy(haRegistradoPagos = true) }
+        compose.onNodeWithText("Añade tu primer pago").assertDoesNotExist()
+        compose.onNodeWithText("Añade tu primer gasto o ingreso").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { perfil = perfil.copy(haRegistradoMovimientos = true) }
+        compose.onNodeWithText("Añade tu primer gasto o ingreso").assertDoesNotExist()
+    }
+
+    @Test
     fun gestoDeTarjetaTienePrioridadYEliminarRequiereConfirmacion() {
         iniciarConPerfil()
         ver("Hola, Mari")
         deslizar("Hola, Mari", avanzar = true)
-        ver("Elegir mes y año")
-        compose.onNode(hasText("Alimentación ·", substring = true) and hasClickAction()).performTouchInput {
-            swipe(Offset(width * 0.8f, center.y), Offset(width * 0.15f, center.y))
+        compose.onNodeWithContentDescription("Elegir mes y año").assertIsDisplayed()
+        val tarjeta = compose.onNode(hasText("Alimentación ·", substring = true) and hasClickAction())
+        val inicial = tarjeta.getUnclippedBoundsInRoot().left
+        tarjeta.performTouchInput {
+            down(Offset(width * 0.2f, center.y))
+            moveBy(Offset(32.dp.toPx(), 0f))
         }
-        ver("Eliminar")
-        compose.onNodeWithText("Presupuesto mensual").assertDoesNotExist()
-        tocar("Eliminar")
+        assertTrue(tarjeta.getUnclippedBoundsInRoot().left > inicial)
+        tarjeta.performTouchInput { up() }
+        assertEquals(inicial, tarjeta.getUnclippedBoundsInRoot().left)
+
+        tarjeta.performTouchInput { swipeRight() }
+        val editar = compose.onNodeWithContentDescription("Editar").assertIsDisplayed()
+        val eliminar = compose.onNodeWithContentDescription("Eliminar").assertIsDisplayed()
+        assertTrue(eliminar.getUnclippedBoundsInRoot().left < editar.getUnclippedBoundsInRoot().left)
+        compose.onNodeWithText("Editar").assertDoesNotExist()
+        compose.onNodeWithText("Eliminar").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Elegir mes y año").assertIsDisplayed()
+        eliminar.performClick()
         ver("¿Eliminar movimiento?")
         tocar("Cancelar")
         ver("Compra de prueba")
+    }
+
+    @Test
+    fun desdeInicioYMovimientosUnGastoVinculadoOfreceDeshacerElPago() {
+        val compra = inicio.movimientos.first()
+        val gastoPagado = compra.copy(movimiento = compra.movimiento.copy(nombre = "Pago de prueba"), pagoId = 81)
+        val datos = inicio.copy(movimientos = listOf(gastoPagado) + inicio.movimientos.drop(1))
+        compose.setContent {
+            PayRoutineTheme {
+                NavegacionPayRoutine(EstadoPerfil(cargando = false, usuario = usuario), datos, {}, registrar = { _, _ -> })
+            }
+        }
+        val tarjeta = compose.onNode(hasText("Pago de prueba") and hasClickAction())
+        val editar = compose.onNodeWithContentDescription("Editar")
+        val deshacer = compose.onNodeWithContentDescription("Deshacer pago")
+        for (seccion in listOf("Inicio", "Movimientos")) {
+            if (seccion == "Movimientos") tocar(seccion)
+            tarjeta.performScrollTo().performTouchInput { swipeRight() }
+            deshacer.assertIsDisplayed()
+            editar.assertIsDisplayed()
+            compose.onNodeWithContentDescription("Eliminar").assertDoesNotExist()
+            compose.onNodeWithText("Deshacer pago").assertDoesNotExist()
+
+            if (seccion == "Inicio") {
+                editar.performClick()
+                ver("Editar fecha y nota")
+                volver()
+                tarjeta.performScrollTo().performTouchInput { swipeRight() }
+            }
+            deshacer.performClick()
+            ver("¿Deshacer pago?")
+            ver("«Pago de prueba» volverá a Pendientes y se retirará el gasto.")
+            tocar("Cancelar")
+            volver()
+        }
     }
 
     @Test
@@ -60,8 +144,59 @@ class NavegacionPayRoutineTest {
         deslizar("Pagos pendientes", avanzar = true)
         ver("Historial de pagos")
         compose.onNodeWithText("Resumen mensual").assertDoesNotExist()
+        deslizar("Historial de pagos", avanzar = true)
+        ver("Todos los pagos")
+        deslizar("Todos los pagos", avanzar = false)
         deslizar("Historial de pagos", avanzar = false)
         ver("Pagos pendientes")
+    }
+
+    @Test
+    fun pestañaTodosMantieneLasAccionesSegunEstadoYElDetalleVuelveAlPagoOriginal() {
+        val fechaPago = Date.from(fecha.hoy.atStartOfDay(fecha.zona).toInstant())
+        val gasto = inicio.movimientos.first().copy(
+            movimiento = inicio.movimientos.first().movimiento.copy(nombre = "Seguro pagado"),
+            pagoId = 82,
+        )
+        val datos = inicio.copy(movimientos = listOf(gasto))
+        val seguro = PagoPendiente(
+            id = 82, descripcion = "Seguro pagado", monto = gasto.movimiento.monto,
+            fechaVencimiento = fechaPago, esCuota = false, pagado = true, movimientoId = gasto.movimiento.id,
+        )
+        val luz = seguro.copy(id = 83, descripcion = "Luz pendiente", pagado = false, movimientoId = null)
+        val pagos = EstadoPagos(cargando = false, pagos = listOf(PagoConCategoria(seguro, "Servicios", fechaPago = fechaPago),
+            PagoConCategoria(luz, "Servicios")))
+        compose.setContent {
+            PayRoutineTheme {
+                NavegacionPayRoutine(EstadoPerfil(cargando = false, usuario = usuario), datos, {}, registrar = { _, _ -> },
+                    estadoPagos = pagos,
+                )
+            }
+        }
+        tocar("Pagos")
+        tocar("Pagados")
+        tocar("Seguro pagado")
+        ver("Detalle de pago realizado")
+        tocar("Ir a pago")
+        ver("Detalle del pago")
+        volver()
+        volver()
+
+        tocar("Todos")
+        val pagado = compose.onNode(hasText("Seguro pagado") and hasClickAction())
+        pagado.performTouchInput { swipeRight() }
+        compose.onNodeWithContentDescription("Deshacer pago").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Editar").performClick()
+        ver("Editar fecha y nota")
+        volver()
+
+        val pendiente = compose.onNode(hasText("Luz pendiente") and hasClickAction())
+        pendiente.performTouchInput { swipeRight() }
+        compose.onNodeWithContentDescription("Eliminar").performClick()
+        ver("¿Eliminar pago?")
+        tocar("Cancelar")
+        pendiente.performClick()
+        ver("Detalle del pago")
     }
 
     private fun deslizar(texto: String, avanzar: Boolean) {
@@ -86,15 +221,87 @@ class NavegacionPayRoutineTest {
         tocar("Movimientos")
         ver("Noviembre 2026")
         ver("Movimiento 21")
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(22)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Página 1 de 2"))
         ver("Página 1 de 2")
         tocar("Siguiente")
         ver("Noviembre 2026")
         ver("Movimiento 1")
         ver("Página 2 de 2")
+        tocar("Inicio")
+        tocar("Movimientos")
+        ver("Movimiento 1")
         compose.runOnIdle { datos.value = datos.value.copy(movimientos = datos.value.movimientos.drop(1)) }
         ver("Movimiento 21")
         compose.onNodeWithText("Página 2 de 2").assertDoesNotExist()
+    }
+
+    @Test
+    @OptIn(ExperimentalMaterial3Api::class)
+    fun selectorYRangoDeMovimientosSeSincronizanYLimpiarVuelveAlMesActual() {
+        val noviembre = YearMonth.from(fecha.hoy)
+        val octubre = noviembre.minusMonths(1)
+        val diciembre = noviembre.plusMonths(1)
+        val original = inicio.movimientos.first()
+        fun movimiento(id: Int, nombre: String, dia: LocalDate) = original.copy(
+            movimiento = original.movimiento.copy(
+                id = id, nombre = nombre, fecha = Date.from(dia.atStartOfDay(fecha.zona).toInstant()),
+            ),
+        )
+        val datos = inicio.copy(movimientos = listOf(
+            movimiento(1, "Gasto de octubre", octubre.atEndOfMonth()),
+            movimiento(2, "Primer día del mes", noviembre.atDay(1)),
+            movimiento(3, "Gasto dentro del rango", noviembre.atDay(19)),
+            movimiento(4, "Último día del mes", noviembre.atEndOfMonth()),
+            movimiento(5, "Gasto de diciembre", diciembre.atDay(1)),
+        ))
+        compose.setContent {
+            PayRoutineTheme {
+                NavegacionPayRoutine(EstadoPerfil(cargando = false, usuario = usuario), datos, {}, registrar = { _, _ -> })
+            }
+        }
+
+        tocar("Movimientos")
+        ver("Noviembre 2026")
+        ver(rangoEnPantalla(noviembre.atDay(1), noviembre.atEndOfMonth()))
+        ver("Primer día del mes")
+        ver("Último día del mes")
+        compose.onNodeWithText("Gasto de octubre").assertDoesNotExist()
+        compose.onNodeWithText("Gasto de diciembre").assertDoesNotExist()
+
+        val desde = noviembre.atDay(18)
+        val hasta = noviembre.atDay(20)
+        compose.onNodeWithContentDescription("Rango de fechas").performClick()
+        for (dia in listOf(desde, hasta)) {
+            val descripcion = requireNotNull(DatePickerDefaults.dateFormatter().formatDate(
+                dia.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+                compose.activity.resources.configuration.locales[0], forContentDescription = true,
+            ))
+            compose.onNode(hasText(descripcion, substring = true) and hasClickAction()).performClick()
+        }
+        tocar("Aplicar rango")
+        compose.onAllNodesWithText(rangoEnPantalla(desde, hasta)).assertCountEquals(2)
+        ver("Gasto dentro del rango")
+        compose.onNodeWithText("Primer día del mes").assertDoesNotExist()
+        compose.onNodeWithText("Último día del mes").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Mes anterior").performClick()
+        ver("Octubre 2026")
+        ver(rangoEnPantalla(octubre.atDay(1), octubre.atEndOfMonth()))
+        ver("Gasto de octubre")
+        compose.onNodeWithText("Gasto dentro del rango").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Elegir mes y año").performClick()
+        compose.onNodeWithContentDescription("Elegir mes").performClick()
+        compose.onNodeWithText("Diciembre").performScrollTo().performClick()
+        tocar("Aplicar")
+        ver("Diciembre 2026")
+        ver(rangoEnPantalla(diciembre.atDay(1), diciembre.atEndOfMonth()))
+        ver("Gasto de diciembre")
+
+        tocar("Limpiar filtros")
+        ver("Noviembre 2026")
+        ver(rangoEnPantalla(noviembre.atDay(1), noviembre.atEndOfMonth()))
+        ver("Gasto dentro del rango")
+        compose.onNodeWithText("Gasto de diciembre").assertDoesNotExist()
     }
 
     @Test

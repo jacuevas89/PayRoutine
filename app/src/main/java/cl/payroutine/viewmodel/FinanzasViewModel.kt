@@ -35,12 +35,15 @@ internal data class EstadoPagos(
     val pagos: List<PagoConCategoria> = emptyList(),
     val errorCarga: Boolean = false,
 ) {
-    val pendientes = pagos.filterNot { it.pago.pagado }
-    val cuotasPorObligacion = pagos.filter { it.pago.esCuota && it.pago.obligacionId != null }
+    val pendientes = pagos.filterNot { it.pago.pagado || it.obligacionEliminada }
+    val cuotasPorObligacion = pagos.filter { it.pago.esCuota && it.pago.obligacionId != null && !it.obligacionEliminada }
         .groupBy { it.pago.obligacionId }
-    val deudasSaldadas = cuotasPorObligacion.values.mapNotNull { cuotas ->
-        cuotas.firstOrNull()?.takeIf { cuotas.all { fila -> fila.pago.pagado } }
-    }
+        .filterValues { it.size >= 2 }
+    val obligaciones = (
+        cuotasPorObligacion.values.map { ObligacionEnPagos(it.minBy { fila -> fila.pago.id }, it) } +
+            pagos.filterNot { it.obligacionEliminada || (it.pago.esCuota && it.pago.obligacionId in cuotasPorObligacion) }
+                .map { ObligacionEnPagos(it, listOf(it)) }
+        ).sortedBy { it.principal.pago.id }
 
     fun realizados(zona: ZoneId): List<PagoRealizado> = pagos.mapNotNull { fila ->
         val movimientoId = fila.pago.movimientoId ?: return@mapNotNull null
@@ -49,7 +52,10 @@ internal data class EstadoPagos(
     }.sortedWith(compareByDescending<PagoRealizado> { it.fechaPago }.thenByDescending { it.movimientoId })
 }
 
-internal data class PagoRealizado(val fila: PagoConCategoria, val fechaPago: LocalDate, val movimientoId: Int)
+internal data class PagoRealizado(val fila: PagoConCategoria, val fechaPago: LocalDate, val movimientoId: Int) {
+    val descripcion = fila.nombreGasto?.takeIf { it.isNotBlank() } ?: fila.pago.descripcion
+    val categoria = if (fila.nombreGasto != null) fila.categoriaGasto else fila.nombreCategoria
+}
 
 class FinanzasViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
     private val repositorio = (aplicacion as PayRoutineApplication).repositorio
@@ -85,9 +91,9 @@ class FinanzasViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) 
 }
 
 internal fun RepositorioFinanzas.observarInicio(fechas: Flow<FechaLocal>): Flow<DatosInicio> =
-    combine(fechas, observarMovimientosConCategoria(), observarPagos(), ::calcularInicio)
+    combine(fechas, observarMovimientosConCategoria(), observarPagos(), observarUsuario(), ::calcularInicio)
 
-private fun observarFechaLocal(contexto: Context) = callbackFlow {
+internal fun observarFechaLocal(contexto: Context) = callbackFlow {
     fun publicarFecha() {
         val zona = ZoneId.systemDefault()
         trySend(FechaLocal(LocalDate.now(zona), zona))
