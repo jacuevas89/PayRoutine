@@ -69,7 +69,6 @@ internal fun PantallaNuevoPago(
     var deudaPorGuardar by rememberSaveable { mutableStateOf<NuevaDeudaEnCuotas?>(null) }
     var mostrarEditorAviso by rememberSaveable { mutableStateOf(false) }
     var mostrarPermisos by rememberSaveable { mutableStateOf(false) }
-    val categorias = estadoCategorias.categorias.map { it.categoria }.filter { it.tipo == TipoMovimiento.Gasto }
     val fecha = fechaDia?.let(LocalDate::ofEpochDay)
     val montoValidado = validarMontoMovimiento(monto)
     val montoTotal = montoValidado.valor
@@ -203,29 +202,10 @@ internal fun PantallaNuevoPago(
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Etiqueta("Categoría de gasto (opcional)")
-                when {
-                    estadoCategorias.cargando -> Etiqueta("Cargando categorías…")
-                    estadoCategorias.errorCarga -> {
-                        Etiqueta("No se pudieron cargar las categorías.")
-                        BotonPrincipal("Reintentar", alPulsar = reintentarCategorias)
-                    }
-                    categorias.isEmpty() -> Etiqueta("Sin categoría")
-                    else -> FlowRow(
-                        modifier = Modifier.selectableGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        categorias.forEach { opcion ->
-                            val activa = opcion.id == categoriaId
-                            Pildora(opcion.nombre, activa = activa, habilitada = !bloqueado) {
-                                categoriaId = opcion.id.takeUnless { activa }
-                            }
-                        }
-                    }
-                }
-            }
+            SelectorCategoriasRegistro(
+                "Categoría de gasto (opcional)", estadoCategorias, TipoMovimiento.Gasto, categoriaId,
+                !bloqueado, reintentarCategorias, paraPagos = true,
+            ) { categoriaId = it }
         }
         (errorCronograma ?: estadoRegistro.error)?.let { Etiqueta(it, RojoGasto, Modifier.padding(horizontal = 16.dp)) }
         BotonPrincipal(

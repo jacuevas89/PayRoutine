@@ -29,6 +29,29 @@ internal class PreferenciasTema(contexto: Context, nombre: String = "apariencia_
     val patronFondo = estadoPatron.asStateFlow()
     private val estadoConsejos = MutableStateFlow(preferencias.getBoolean(CLAVE_CONSEJOS, true))
     val mostrarConsejos = estadoConsejos.asStateFlow()
+
+    val guiaDeslizamientoPendiente: Boolean
+        get() = !preferencias.getBoolean(CLAVE_GUIA_DESLIZAMIENTO, false)
+
+    val guiaDeslizamientoPagosPendiente: Boolean
+        get() = !preferencias.getBoolean(CLAVE_GUIA_DESLIZAMIENTO_PAGOS, false)
+
+    val guiaDeslizamientoCategoriasPendiente: Boolean
+        get() = !preferencias.getBoolean(CLAVE_GUIA_DESLIZAMIENTO_CATEGORIAS, false)
+
+    fun registrarGuiaDeslizamiento(): Boolean = registrarGuia(CLAVE_GUIA_DESLIZAMIENTO)
+
+    fun registrarGuiaDeslizamientoPagos(): Boolean = registrarGuia(CLAVE_GUIA_DESLIZAMIENTO_PAGOS)
+
+    fun registrarGuiaDeslizamientoCategorias(): Boolean = registrarGuia(CLAVE_GUIA_DESLIZAMIENTO_CATEGORIAS)
+
+    @Synchronized
+    private fun registrarGuia(clave: String): Boolean {
+        if (preferencias.getBoolean(clave, false)) return false
+        preferencias.edit { putBoolean(clave, true) }
+        return true
+    }
+
     @Synchronized
     fun registrarPresentacionDeConsejo(fecha: LocalDate): Boolean {
         val dia = fecha.toEpochDay()
@@ -57,6 +80,9 @@ internal class PreferenciasTema(contexto: Context, nombre: String = "apariencia_
             remove(CLAVE_PATRON)
             remove(CLAVE_CONSEJOS)
             remove(CLAVE_DIA_CONSEJO)
+            remove(CLAVE_GUIA_DESLIZAMIENTO)
+            remove(CLAVE_GUIA_DESLIZAMIENTO_PAGOS)
+            remove(CLAVE_GUIA_DESLIZAMIENTO_CATEGORIAS)
         }
         estado.value = TemaVisual.Claro
         estadoPatron.value = PatronFondoInicio.predeterminado
@@ -68,5 +94,8 @@ internal class PreferenciasTema(contexto: Context, nombre: String = "apariencia_
         const val CLAVE_PATRON = "patron_fondo_inicio"
         const val CLAVE_CONSEJOS = "mostrar_consejos_inicio"
         const val CLAVE_DIA_CONSEJO = "consejo_inicio_dia_mostrado"
+        const val CLAVE_GUIA_DESLIZAMIENTO = "guia_deslizamiento_mostrada"
+        const val CLAVE_GUIA_DESLIZAMIENTO_PAGOS = "guia_deslizamiento_pagos_mostrada"
+        const val CLAVE_GUIA_DESLIZAMIENTO_CATEGORIAS = "guia_deslizamiento_categorias_mostrada"
     }
 }

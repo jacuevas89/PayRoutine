@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -75,8 +76,32 @@ class RegistroMovimientosPantallasTest {
             val estadoRegistro by registro.estado.collectAsState()
             PayRoutineTheme { PantallaNuevoMovimiento(estadoCategorias, {}, estadoRegistro, registro::guardar) {} }
         }
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Alimentación").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Elegir categoría").fetchSemanticsNodes().isNotEmpty() }
         return restauracion
+    }
+
+    @Test
+    fun accesoRapidoAlternaFrecuenciaYRastreaElOrdenDeRegistro() {
+        runBlocking {
+            val categorias = repositorio.observarCategorias().first().associateBy { it.nombre }
+            listOf("Alimentación", "Alimentación", "Hogar", "Salud", "Mascotas").forEachIndexed { indice, nombre ->
+                repositorio.insertar(Movimiento(
+                    tipo = TipoMovimiento.Gasto, monto = 900L, fecha = Date(-indice * 1_000L),
+                    categoriaId = categorias.getValue(nombre).id, nombre = "Gasto de prueba",
+                ))
+            }
+        }
+        iniciarFormulario()
+        compose.onNodeWithText("Categorías más usadas").assertExists()
+        compose.onNodeWithText("Alimentación").assertExists()
+        compose.onNodeWithText("Hogar").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Mostrar últimas categorías").performScrollTo().performClick()
+        compose.onNodeWithText("Últimas categorías").assertExists()
+        compose.onNodeWithText("Alimentación").assertDoesNotExist()
+        compose.onNodeWithText("Hogar").assertExists()
+        val acceso = compose.onNode(hasText("Mascotas") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        acceso.performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithContentDescription("Elegir categoría").assertTextContains("Mascotas")
     }
 
     @Test
@@ -175,13 +200,15 @@ class RegistroMovimientosPantallasTest {
         val restauracion = iniciarFormulario()
         campo("Nombre del movimiento").performTextInput("Compra semanal")
         campo("Monto").performScrollTo().performTextInput("15000")
-        compose.onNodeWithText("Mascotas").performScrollTo().performClick()
+        val selector = compose.onNodeWithContentDescription("Elegir categoría")
+        selector.performScrollTo().performClick()
+        compose.onNode(hasText("Mascotas") and hasAnyAncestor(isPopup())).performScrollTo().performClick()
         campo("Nota (opcional)").performScrollTo().performTextInput("Alimento")
         restauracion.emulateSavedInstanceStateRestore()
         campo("Nombre del movimiento").assertTextContains("Compra semanal")
         campo("Monto").assertTextContains("15000")
         campo("Nota (opcional)").assertTextContains("Alimento")
-        compose.onNodeWithText("Mascotas").assertIsSelected()
+        selector.assertTextContains("Mascotas")
 
         base.openHelper.writableDatabase.execSQL("CREATE TRIGGER fallar_registro BEFORE INSERT ON Movimiento BEGIN SELECT RAISE(ABORT, 'Fallo simulado'); END")
         compose.onNodeWithText("Guardar gasto").performClick()

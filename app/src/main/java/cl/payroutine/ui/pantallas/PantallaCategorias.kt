@@ -26,6 +26,7 @@ internal fun PantallaCategorias(
     aplicar: (CambioCategoria) -> Unit,
     limpiarOperacion: () -> Unit,
     verMovimientos: (Int) -> Unit,
+    registrarGuia: (() -> Boolean)? = null,
     volver: () -> Unit,
 ) {
     var ingreso by rememberSaveable { mutableStateOf(false) }
@@ -35,6 +36,8 @@ internal fun PantallaCategorias(
     val tipo = if (ingreso) TipoMovimiento.Ingreso else TipoMovimiento.Gasto
     val categorias = estado.categorias.filter { it.categoria.tipo == tipo }
     val seleccionada = estado.categorias.find { it.categoria.id == idSeleccionada }
+    val primeraCategoria = if (!estado.cargando && !estado.errorCarga && dialogo == null) categorias.firstOrNull() else null
+    val guia = recordarGuiaTarjetaDeslizable(primeraCategoria?.categoria?.id, registrarGuia)
 
     fun abrir(destino: DialogoCategoria, id: Int? = null) {
         limpiarOperacion()
@@ -86,6 +89,7 @@ internal fun PantallaCategorias(
                                 editar = { abrir(DialogoCategoria.Editar, fila.categoria.id) },
                                 eliminar = { abrir(DialogoCategoria.Eliminar, fila.categoria.id) },
                                 verMovimientos = { verMovimientos(fila.categoria.id) },
+                                guia = guia?.takeIf { it.id == fila.categoria.id },
                             )
                         }
                     }
@@ -125,13 +129,14 @@ private fun TarjetaCategoria(
     editar: () -> Unit,
     eliminar: () -> Unit,
     verMovimientos: () -> Unit,
+    guia: GuiaTarjetaDeslizable?,
 ) {
     val apariencia = aparienciaCategoria(fila.categoria)
     val cantidad = fila.cantidadMovimientosDelMes
     TarjetaConAccionesDeslizables(listOf(
         AccionDeslizable(TipoAccionDeslizable.Eliminar, eliminar),
         AccionDeslizable(TipoAccionDeslizable.Editar, editar),
-    )) {
+    ), guia) {
         Tarjeta(Modifier.fillMaxWidth(), relleno = 12, alPulsar = verMovimientos) {
             Row(
                 Modifier.fillMaxWidth(),

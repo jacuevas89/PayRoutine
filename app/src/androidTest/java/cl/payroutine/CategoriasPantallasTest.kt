@@ -17,6 +17,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cl.payroutine.datos.local.BaseDatosPayRoutine
+import cl.payroutine.datos.local.PreferenciasTema
 import cl.payroutine.datos.local.entidad.IconoCategoria
 import cl.payroutine.datos.local.entidad.Movimiento
 import cl.payroutine.datos.local.entidad.TipoMovimiento
@@ -37,6 +38,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Date
+import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -130,19 +132,83 @@ class CategoriasPantallasTest {
             val estado by estados.collectAsState(EstadoCategorias())
             PayRoutineTheme { PantallaNuevoMovimiento(estado, {}) {} }
         }
-        esperarTexto("Alimentación")
-        compose.onNodeWithText("Alimentación").assertIsNotSelected()
-        compose.onNodeWithText("Mascotas").performScrollTo().performClick().assertIsSelected()
+        compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Elegir categoría").fetchSemanticsNodes().isNotEmpty() }
+        val selector = compose.onNodeWithContentDescription("Elegir categoría")
+        val enSelector = hasAnyAncestor(isPopup())
+        selector.assertTextContains("Sin categoría").performScrollTo().performClick()
+        compose.onNode(hasText("Sueldo") and enSelector).assertDoesNotExist()
+        compose.onNode(hasText("Mascotas") and enSelector).performScrollTo().performClick()
+        selector.assertTextContains("Mascotas")
         compose.onNodeWithText("Ingreso").performScrollTo().performClick()
         compose.onNodeWithText("Mascotas").assertDoesNotExist()
-        compose.onNodeWithText("Sueldo").performScrollTo().performClick().assertIsSelected()
-        compose.onNodeWithText("Sueldo").performClick().assertIsNotSelected()
+        selector.performScrollTo().performClick()
+        compose.onNode(hasText("Mascotas") and enSelector).assertDoesNotExist()
+        compose.onNode(hasText("Sueldo") and enSelector).performScrollTo().performClick()
+        selector.assertTextContains("Sueldo").performClick()
+        compose.onNode(hasText("Sin categoría") and enSelector).performScrollTo().performClick()
         restauracion.emulateSavedInstanceStateRestore()
-        esperarTexto("Sueldo")
-        compose.onNodeWithText("Sueldo").assertIsNotSelected()
+        selector.assertTextContains("Sin categoría")
         compose.onNodeWithText("Gasto").performScrollTo().performClick()
-        compose.onNodeWithText("Mascotas").assertIsSelected()
+        selector.assertTextContains("Mascotas")
         compose.onNodeWithText("Sueldo").assertDoesNotExist()
+    }
+
+    @Test
+    fun alVisitarCategoriasSoloLaPrimeraTarjetaMuestraElMenu() {
+        val contexto = compose.activity.applicationContext
+        val nombrePreferencias = "guia-prueba-${UUID.randomUUID()}"
+        val preferencias = PreferenciasTema(contexto, nombrePreferencias)
+        val categorias = ViewModelProvider(almacen, viewModelFactory {
+            initializer { CategoriasViewModel(contexto as Application, repositorio) }
+        })[CategoriasViewModel::class.java]
+        val nombres = runBlocking {
+            repositorio.observarCategoriasConUso().first().filter { it.categoria.tipo == TipoMovimiento.Gasto }
+                .take(2).map { it.categoria.nombre }
+        }
+        try {
+            compose.setContent {
+                val estado by categorias.estado.collectAsState()
+                PayRoutineTheme {
+                    NavegacionPayRoutine(
+                        EstadoPerfil(cargando = false, usuario = Usuario("guia-prueba", "Perfil de prueba", "Prueba")),
+                        null, {}, categorias = estado,
+                        aplicarCambioCategoria = categorias::aplicar,
+                        limpiarOperacionCategoria = categorias::limpiarOperacion,
+                        preferenciasGuia = preferencias,
+                        registrar = { _, _ -> },
+                    )
+                }
+            }
+            compose.onNodeWithContentDescription("Ajustes").performClick()
+            esperarTexto("Categorías")
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithText("Categorías").performClick()
+
+            compose.waitUntil(10_000) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.onAllNodesWithContentDescription("Editar").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithContentDescription("Editar").assertCountEquals(1)
+            val primera = compose.onNodeWithText(nombres[0]).getUnclippedBoundsInRoot()
+            val segunda = compose.onNodeWithText(nombres[1]).getUnclippedBoundsInRoot()
+            assertTrue(primera.left > segunda.left)
+            compose.onNodeWithContentDescription("Eliminar").assertIsNotEnabled()
+            assertFalse(PreferenciasTema(contexto, nombrePreferencias).guiaDeslizamientoCategoriasPendiente)
+            assertTrue(preferencias.guiaDeslizamientoPendiente)
+
+            compose.mainClock.advanceTimeBy(2_000)
+            compose.onNodeWithContentDescription("Editar").assertDoesNotExist()
+            compose.mainClock.autoAdvance = true
+            compose.onNodeWithContentDescription("Volver").performClick()
+            esperarTexto("Editar perfil")
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithText("Categorías").performClick()
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onNodeWithContentDescription("Editar").assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+            contexto.deleteSharedPreferences(nombrePreferencias)
+        }
     }
 
     @Test
