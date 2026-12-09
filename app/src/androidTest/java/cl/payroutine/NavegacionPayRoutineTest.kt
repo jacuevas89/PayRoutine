@@ -12,6 +12,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import cl.payroutine.datos.local.PreferenciasTema
 import cl.payroutine.datos.local.dao.MovimientoConCategoria
 import cl.payroutine.datos.local.dao.PagoConCategoria
 import cl.payroutine.datos.local.entidad.Movimiento
@@ -33,7 +34,9 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.Date
+import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -152,7 +155,63 @@ class NavegacionPayRoutineTest {
     }
 
     @Test
-    fun pestañaTodosMantieneLasAccionesSegunEstadoYElDetalleVuelveAlPagoOriginal() {
+    fun otrosMuestraLaPistaUnaSolaVezEnLaPrimeraTarjetaDeslizable() {
+        val contexto = compose.activity.applicationContext
+        val nombre = "guia-pagos-${UUID.randomUUID()}"
+        val preferencias = PreferenciasTema(contexto, nombre)
+        preferencias.registrarGuiaDeslizamiento()
+        val vencimiento = Date.from(fecha.hoy.atStartOfDay(fecha.zona).toInstant())
+        val historico = PagoPendiente(
+            id = 1, descripcion = "Pago histórico", monto = 3000L,
+            fechaVencimiento = vencimiento, esCuota = false, pagado = true,
+        )
+        val primero = historico.copy(id = 2, descripcion = "Luz", pagado = false)
+        val segundo = historico.copy(id = 3, descripcion = "Agua", pagado = false)
+        var pagos by mutableStateOf(EstadoPagos(cargando = false, pagos = listOf(PagoConCategoria(historico, "Servicios"))))
+        try {
+            compose.setContent {
+                PayRoutineTheme {
+                    NavegacionPayRoutine(EstadoPerfil(cargando = false, usuario = usuario), inicio, {},
+                        estadoPagos = pagos, preferenciasGuia = preferencias, registrar = { _, _ -> },
+                    )
+                }
+            }
+            tocar("Pagos")
+            tocar("Otros")
+            ver("Pago histórico")
+            compose.onNodeWithContentDescription("Editar").assertDoesNotExist()
+            assertTrue(preferencias.guiaDeslizamientoPagosPendiente)
+
+            tocar("Pendientes")
+            compose.runOnIdle {
+                pagos = pagos.copy(pagos = pagos.pagos + listOf(PagoConCategoria(primero, "Servicios"), PagoConCategoria(segundo, "Servicios")))
+            }
+            compose.mainClock.autoAdvance = false
+            tocar("Otros")
+            compose.waitUntil(10_000) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.onAllNodesWithContentDescription("Editar").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithContentDescription("Editar").assertCountEquals(1)
+            val tarjeta = compose.onNodeWithText("Luz")
+            val segunda = compose.onNodeWithText("Agua")
+            assertTrue(tarjeta.getUnclippedBoundsInRoot().left > segunda.getUnclippedBoundsInRoot().left)
+            assertFalse(PreferenciasTema(contexto, nombre).guiaDeslizamientoPagosPendiente)
+            compose.mainClock.advanceTimeBy(2_000)
+            compose.onNodeWithContentDescription("Editar").assertDoesNotExist()
+
+            tocar("Pendientes")
+            tocar("Otros")
+            compose.mainClock.advanceTimeBy(800)
+            compose.onNodeWithContentDescription("Editar").assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+            contexto.deleteSharedPreferences(nombre)
+        }
+    }
+
+    @Test
+    fun otrosMantieneLasAccionesSegunEstadoYElDetalleVuelveAlPagoOriginal() {
         val fechaPago = Date.from(fecha.hoy.atStartOfDay(fecha.zona).toInstant())
         val gasto = inicio.movimientos.first().copy(
             movimiento = inicio.movimientos.first().movimiento.copy(nombre = "Seguro pagado"),
@@ -182,7 +241,7 @@ class NavegacionPayRoutineTest {
         volver()
         volver()
 
-        tocar("Todos")
+        tocar("Otros")
         val pagado = compose.onNode(hasText("Seguro pagado") and hasClickAction())
         pagado.performTouchInput { swipeRight() }
         compose.onNodeWithContentDescription("Deshacer pago").assertIsDisplayed()

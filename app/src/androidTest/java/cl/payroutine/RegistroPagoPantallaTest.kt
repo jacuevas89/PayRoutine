@@ -214,8 +214,7 @@ class RegistroPagoPantallaTest {
                 val estadoRegistro by registro.estado.collectAsState()
                 PayRoutineTheme { PantallaNuevoPago(estadoCategorias, {}, estadoRegistro, registro::guardar, registro::guardarDeuda) {} }
             }
-            compose.waitUntil(10000) { compose.onAllNodesWithText("Servicios").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("Sueldo").assertDoesNotExist()
+            compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Elegir categoría").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Guardar pago pendiente").performClick()
             compose.onNodeWithText("Selecciona la fecha de vencimiento").assertExists()
             assertEquals(0, runBlocking { repositorio.observarPagos().first().size })
@@ -232,9 +231,13 @@ class RegistroPagoPantallaTest {
             compose.onNode(hasText(descripcion, substring = true) and hasClickAction()).performClick()
             compose.onNodeWithText("Aceptar").performClick()
             compose.onNodeWithText(fechaEnPantalla(vencimiento)).assertExists()
-            val servicios = compose.onNodeWithText("Servicios").performScrollTo().assertIsNotSelected()
-            servicios.performClick().assertIsSelected()
-            servicios.performClick().assertIsNotSelected()
+            val selector = compose.onNodeWithContentDescription("Elegir categoría")
+            val enSelector = hasAnyAncestor(isPopup())
+            selector.performScrollTo().performClick()
+            compose.onNode(hasText("Sueldo") and enSelector).assertDoesNotExist()
+            compose.onNode(hasText("Servicios") and enSelector).performScrollTo().performClick()
+            selector.assertTextContains("Servicios").performClick()
+            compose.onNode(hasText("Sin categoría") and enSelector).performScrollTo().performClick()
 
             val guardar = compose.onNodeWithText("Guardar pago pendiente").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
             compose.runOnIdle { guardar(); guardar() }
