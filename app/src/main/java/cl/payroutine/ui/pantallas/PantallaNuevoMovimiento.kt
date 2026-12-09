@@ -153,7 +153,13 @@ internal fun FormularioMovimiento(
                 }
                 if (intentoGuardar && fecha > hoy) Etiqueta("La fecha no puede ser futura", RojoGasto)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (movimientoInicial == null) {
+                SelectorCategoriasRegistro(
+                    "Categoría (opcional)", estadoCategorias, tipo, idSeleccionado, !bloqueado, reintentarCategorias,
+                ) { nueva ->
+                    if (ingreso) categoriaIngreso = nueva else categoriaGasto = nueva
+                }
+            } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Etiqueta(if (soloFechaYNota) "Categoría" else "Categoría (opcional)")
                 when {
                     estadoCategorias.cargando -> Etiqueta("Cargando categorías…")

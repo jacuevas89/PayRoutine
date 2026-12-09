@@ -63,6 +63,7 @@ import cl.payroutine.viewmodel.PerfilViewModel
 import cl.payroutine.viewmodel.RegistroMovimientoViewModel
 import cl.payroutine.viewmodel.RegistroPagoViewModel
 import java.time.LocalDate
+import cl.payroutine.datos.local.PreferenciasTema
 import cl.payroutine.viewmodel.RecordatoriosViewModel
 import cl.payroutine.viewmodel.PresupuestoViewModel
 import cl.payroutine.viewmodel.OperacionPresupuesto
@@ -110,6 +111,7 @@ internal fun PayRoutineApp(
     mostrarConsejos: Boolean,
     cambiarVisibilidadConsejos: (Boolean) -> Unit,
     registrarPresentacionDeConsejo: (LocalDate) -> Boolean,
+    preferenciasGuia: PreferenciasTema,
     consumirAviso: () -> Unit,
 ) {
     val estado by perfil.estado.collectAsState()
@@ -142,6 +144,7 @@ internal fun PayRoutineApp(
         mostrarConsejos = mostrarConsejos,
         cambiarVisibilidadConsejos = cambiarVisibilidadConsejos,
         registrarPresentacionDeConsejo = registrarPresentacionDeConsejo,
+        preferenciasGuia = preferenciasGuia,
         consumirAviso = consumirAviso,
         registrar = perfil::registrar,
     )
@@ -172,6 +175,7 @@ internal fun NavegacionPayRoutine(
     mostrarConsejos: Boolean = true,
     cambiarVisibilidadConsejos: (Boolean) -> Unit = {},
     registrarPresentacionDeConsejo: (LocalDate) -> Boolean = { false },
+    preferenciasGuia: PreferenciasTema? = null,
     consumirAviso: () -> Unit = {},
     registrar: (String, String) -> Unit,
 ) {
@@ -228,6 +232,7 @@ internal fun NavegacionPayRoutine(
                 mostrarConsejos = mostrarConsejos,
                 cambiarVisibilidadConsejos = cambiarVisibilidadConsejos,
                 registrarPresentacionDeConsejo = registrarPresentacionDeConsejo,
+                preferenciasGuia = preferenciasGuia,
                 consumirAviso = consumirAviso,
             )
         }
@@ -261,6 +266,7 @@ private fun NavegacionPrincipal(
     mostrarConsejos: Boolean,
     cambiarVisibilidadConsejos: (Boolean) -> Unit,
     registrarPresentacionDeConsejo: (LocalDate) -> Boolean,
+    preferenciasGuia: PreferenciasTema?,
     consumirAviso: () -> Unit,
 ) {
     val navegador = rememberNavController()
@@ -282,6 +288,7 @@ private fun NavegacionPrincipal(
     val presupuestosActuales by rememberUpdatedState(presupuestos)
     var periodoPresupuesto by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     var filtrosMovimientos by rememberSaveable(usuario.id) { mutableStateOf(EstadoFiltrosMovimientos()) }
+    var movimientoParaGuia by rememberSaveable(usuario.id) { mutableStateOf<Int?>(null) }
     val filtrosMovimientosActuales by rememberUpdatedState(filtrosMovimientos)
     val rutaActual = entradaActual?.destination?.route ?: Seccion.Inicio.ruta
     val seccionActual = Seccion.entries.firstOrNull { it.ruta == rutaActual }
@@ -295,6 +302,17 @@ private fun NavegacionPrincipal(
 
     fun volver(origen: NavBackStackEntry) {
         if (navegador.currentBackStackEntry === origen) navegador.popBackStack()
+    }
+
+    fun guiaMovimiento(origen: NavBackStackEntry): GuiaTarjetaDeslizable? {
+        val objetivo = movimientoParaGuia ?: return null
+        return GuiaTarjetaDeslizable(
+            objetivo,
+            iniciar = {
+                navegador.currentBackStackEntry === origen && preferenciasGuia?.registrarGuiaDeslizamiento() == true
+            },
+            finalizar = { if (movimientoParaGuia == objetivo) movimientoParaGuia = null },
+        )
     }
 
     fun irAlPagoOriginal(origen: NavBackStackEntry, pagoId: Int) {
@@ -316,6 +334,14 @@ private fun NavegacionPrincipal(
             restoreState = true
             launchSingleTop = true
         }
+    }
+
+    LaunchedEffect(movimientoParaGuia, inicio, entradaActual) {
+        val nuevo = movimientoParaGuia ?: return@LaunchedEffect
+        if (entradaActual?.destination?.route == Seccion.Inicio.ruta &&
+            inicio?.movimientos?.any { it.movimiento.id == nuevo } == true &&
+            (inicio.mostrarBienvenidaMovimientos || inicio.recientes.none { it.movimiento.id == nuevo })
+        ) irA(entradaActual, Seccion.Movimientos)
     }
 
     LaunchedEffect(usuarioDelAviso, avisoDePresupuesto, vencimientoDelAviso, entradaActual) {
@@ -393,6 +419,7 @@ private fun NavegacionPrincipal(
                         verConsejos = { abrir(origen, CONSEJOS_AHORRO) },
                         editarMovimiento = { abrir(origen, "$EDITAR_MOVIMIENTO/$it") },
                         eliminarMovimiento = { abrir(origen, "$DETALLE_MOVIMIENTO/$it?eliminar=true") },
+                        guia = guiaMovimiento(origen),
                     )
                 }
                 composable(Seccion.Movimientos.ruta) { origen ->
@@ -402,6 +429,7 @@ private fun NavegacionPrincipal(
                         cambiarFiltros = { if (navegador.currentBackStackEntry === origen) filtrosMovimientos = it },
                         editarMovimiento = { abrir(origen, "$EDITAR_MOVIMIENTO/$it") },
                         eliminarMovimiento = { abrir(origen, "$DETALLE_MOVIMIENTO/$it?eliminar=true") },
+                        guia = guiaMovimiento(origen),
                     ) { abrir(origen, "$DETALLE_MOVIMIENTO/$it") }
                 }
                 composable(Seccion.Presupuesto.ruta) { origen ->
@@ -452,6 +480,11 @@ private fun NavegacionPrincipal(
                 composable(Seccion.Pagos.ruta) { origen ->
                     val operacion = viewModelDelDestino<OperacionPagoViewModel>(origen)
                     val estadoOperacion by operacion.estado.collectAsState()
+                    val registrarGuiaPagos = remember(origen, preferenciasGuia) {
+                        preferenciasGuia?.takeIf { it.guiaDeslizamientoPagosPendiente }?.let { preferencias ->
+                            { navegador.currentBackStackEntry === origen && preferencias.registrarGuiaDeslizamientoPagos() }
+                        }
+                    }
                     PantallaPagos(
                         estado = pagosActuales,
                         fecha = fechaPagos,
@@ -466,6 +499,7 @@ private fun NavegacionPrincipal(
                         deshacer = operacion::deshacer,
                         eliminar = operacion::eliminar,
                         limpiarOperacion = operacion::limpiar,
+                        registrarGuia = registrarGuiaPagos,
                     )
                 }
                 composable(Seccion.Resumen.ruta) { PantallaResumen(datosActuales) }
@@ -473,7 +507,12 @@ private fun NavegacionPrincipal(
                     val registro = viewModelDelDestino<RegistroMovimientoViewModel>(origen)
                     val estadoRegistro by registro.estado.collectAsState()
                     LaunchedEffect(estadoRegistro.idGuardado) {
-                        if (estadoRegistro.idGuardado != null) volver(origen)
+                        estadoRegistro.idGuardado?.let { id ->
+                            if (navegador.currentBackStackEntry === origen && preferenciasGuia?.guiaDeslizamientoPendiente == true) {
+                                movimientoParaGuia = id.toInt()
+                            }
+                            volver(origen)
+                        }
                     }
                     PantallaNuevoMovimiento(
                         categoriasActuales, reintentarCategorias, estadoRegistro, registro::guardar,
@@ -624,8 +663,14 @@ private fun NavegacionPrincipal(
                     )
                 }
                 composable(CATEGORIAS) { origen ->
+                    val registrarGuiaCategorias = remember(origen, preferenciasGuia) {
+                        preferenciasGuia?.takeIf { it.guiaDeslizamientoCategoriasPendiente }?.let { preferencias ->
+                            { navegador.currentBackStackEntry === origen && preferencias.registrarGuiaDeslizamientoCategorias() }
+                        }
+                    }
                     PantallaCategorias(
                         categoriasActuales, reintentarCategorias, aplicarCambioCategoria, limpiarOperacionCategoria,
+                        registrarGuia = registrarGuiaCategorias,
                         verMovimientos = { id ->
                             if (navegador.currentBackStackEntry === origen) {
                                 filtrosMovimientos = EstadoFiltrosMovimientos(categoriaId = id)
