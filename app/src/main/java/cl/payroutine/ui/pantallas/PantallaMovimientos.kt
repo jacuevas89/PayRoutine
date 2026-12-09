@@ -289,7 +289,7 @@ internal fun TarjetaMovimiento(
     val id = fila.movimiento.id
     val tipoEliminacion = if (fila.pagoId == null) TipoAccionDeslizable.Eliminar else TipoAccionDeslizable.DeshacerPago
     val acciones = listOfNotNull(
-        eliminar?.let { AccionDeslizable(tipoEliminacion) { it(id) } },
+        eliminar?.takeUnless { fila.pagoEliminado }?.let { AccionDeslizable(tipoEliminacion) { it(id) } },
         editar?.let { AccionDeslizable(TipoAccionDeslizable.Editar) { it(id) } },
     )
     TarjetaConAccionesDeslizables(acciones) {

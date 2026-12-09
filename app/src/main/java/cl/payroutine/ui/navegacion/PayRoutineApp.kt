@@ -86,6 +86,7 @@ private const val NOTIFICACIONES = "notificaciones"
 private const val CALENDARIO = "calendario"
 private const val HISTORIAL_PAGOS = "historial-pagos"
 private const val DETALLE_PAGO = "detalle-pago"
+private const val EDITAR_PAGO = "editar-pago"
 private const val DETALLE_MOVIMIENTO = "detalle-movimiento"
 private const val EDITAR_MOVIMIENTO = "editar-movimiento"
 
@@ -690,6 +691,25 @@ private fun NavegacionPrincipal(
                     PantallaDetallePago(
                         pagosActuales, id, fechaPagos, reintentarPagos,
                         estadoOperacion, operacion::pagar, operacion::deshacer, operacion::limpiar,
+                        editar = { abrir(origen, "$EDITAR_PAGO/$it") },
+                        eliminar = operacion::eliminar,
+                    ) { volver(origen) }
+                }
+                composable(
+                    "$EDITAR_PAGO/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.IntType }),
+                ) { origen ->
+                    val id = requireNotNull(origen.arguments).getInt("id")
+                    val operacion = viewModelDelDestino<OperacionPagoViewModel>(origen)
+                    val estadoOperacion by operacion.estado.collectAsState()
+                    LaunchedEffect(estadoOperacion.completada) {
+                        if (estadoOperacion.completada) volver(origen)
+                    }
+                    PantallaEditarPago(
+                        pagosActuales, id, categoriasActuales, reintentarCategorias, fechaPagos, estadoOperacion,
+                        editarPago = { anterior, datos -> operacion.editarPago(anterior, datos, fechaPagos.zona) },
+                        editarDeuda = { operacion.editarDeuda(it, fechaPagos.zona) },
+                        limpiarOperacion = operacion::limpiar,
                     ) { volver(origen) }
                 }
                 composable(

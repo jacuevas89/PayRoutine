@@ -71,9 +71,9 @@ internal fun PantallaHistorialPagos(
                     items(pagosDelMes, key = { it.movimientoId }) { realizado ->
                         val pago = realizado.fila.pago
                         FilaTarjeta(
-                            nombre = pago.descripcion,
+                            nombre = realizado.descripcion,
                             detalle = "Pagado el ${fechaEnPantalla(realizado.fechaPago)}" +
-                                if (realizado.fila.nombreCategoria == null) " · Sin categoría" else "",
+                                if (realizado.categoria == null) " · Sin categoría" else "",
                             monto = montoEnPantalla(pago.monto),
                             icono = "check", colorIcono = VerdeIngreso, fondoIcono = FondoIngreso,
                         ) { verGasto(realizado.movimientoId) }

@@ -17,4 +17,5 @@ data class ObligacionPago(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val nombre: String,
     @ColumnInfo(name = "categoria_id") val categoriaId: Int?,
+    @ColumnInfo(defaultValue = "0") val eliminada: Boolean = false,
 )

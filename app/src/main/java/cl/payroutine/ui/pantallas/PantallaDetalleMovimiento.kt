@@ -33,6 +33,7 @@ internal fun PantallaDetalleMovimiento(
 ) {
     var confirmar by rememberSaveable { mutableStateOf(confirmarAlAbrir) }
     val vinculado = fila?.pagoId != null
+    val pagoEliminado = fila?.pagoEliminado == true
     val eliminando = estadoEliminacion == EstadoEliminacionMovimiento.Eliminando
     val bloqueado = eliminando || estadoEliminacion == EstadoEliminacionMovimiento.Eliminado
     BackHandler(enabled = eliminando) {}
@@ -75,8 +76,9 @@ internal fun PantallaDetalleMovimiento(
                     }
                 }
             }
+            if (pagoEliminado) Etiqueta("El pago original fue eliminado. Este gasto se conservó en el historial.")
             BotonPrincipal(if (vinculado) "Editar fecha y nota" else "Editar movimiento", habilitado = !bloqueado, alPulsar = editar)
-            TextButton(
+            if (!pagoEliminado) TextButton(
                 onClick = {
                     limpiarError()
                     confirmar = true
@@ -88,7 +90,7 @@ internal fun PantallaDetalleMovimiento(
         }
     }
 
-    if (confirmar && fila != null && estadoEliminacion != EstadoEliminacionMovimiento.Eliminado) {
+    if (confirmar && fila != null && !pagoEliminado && estadoEliminacion != EstadoEliminacionMovimiento.Eliminado) {
         fun cerrarConfirmacion() {
             if (eliminando) return
             confirmar = false

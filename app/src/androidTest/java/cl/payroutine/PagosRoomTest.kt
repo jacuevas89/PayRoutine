@@ -7,15 +7,19 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cl.payroutine.datos.local.BaseDatosPayRoutine
 import cl.payroutine.datos.local.entidad.IconoCategoria
+import cl.payroutine.datos.local.entidad.OpcionesAvisoPago
 import cl.payroutine.datos.local.entidad.PagoPendiente
 import cl.payroutine.datos.local.entidad.TipoMovimiento
 import cl.payroutine.datos.repositorio.AjusteCuota
+import cl.payroutine.datos.repositorio.EliminacionPago
 import cl.payroutine.datos.repositorio.NuevaDeudaEnCuotas
 import cl.payroutine.datos.repositorio.NuevoMovimiento
 import cl.payroutine.datos.repositorio.NuevoPagoUnico
 import cl.payroutine.datos.repositorio.PeriodicidadCuotas
 import cl.payroutine.datos.repositorio.RepositorioFinanzas
+import cl.payroutine.datos.repositorio.ReprogramacionCuotas
 import cl.payroutine.datos.repositorio.generarCronogramaCuotas
+import cl.payroutine.datos.repositorio.prepararEdicionDeuda
 import cl.payroutine.viewmodel.EstadoPagos
 import cl.payroutine.viewmodel.FechaLocal
 import cl.payroutine.viewmodel.observarInicio
@@ -120,6 +124,128 @@ class PagosRoomTest {
             }
             assertTrue(repositorio.observarMovimientos().first().isEmpty())
             assertEquals(2, repositorio.observarPagosPendientes().first().size)
+        } finally {
+            base.close()
+        }
+    }
+
+    @Test
+    fun editarDeudaConservaPagosPorDefectoYRetroactividadUsaLosMesesEfectivos() = runBlocking {
+        val base = Room.inMemoryDatabaseBuilder(contexto, BaseDatosPayRoutine::class.java).build()
+        try {
+            val repositorio = RepositorioFinanzas(base)
+            val zona = ZoneId.systemDefault()
+            val primerMesPagado = LocalDate.now(zona).withDayOfMonth(1).minusMonths(3)
+            val segundoMesPagado = primerMesPagado.plusMonths(1)
+            val vencimiento = segundoMesPagado.plusMonths(1)
+            val cronograma = generarCronogramaCuotas(50000, 5, vencimiento, PeriodicidadCuotas.Mensual, AjusteCuota.Ultima)
+            repositorio.registrarDeuda(NuevaDeudaEnCuotas("Crédito", 50000, null, 0, cronograma))
+            val ids = repositorio.observarPagos().first().map { it.id }
+            repositorio.pagarVencimientos(listOf(ids[0]), primerMesPagado, "Primera")
+            repositorio.pagarVencimientos(listOf(ids[1]), segundoMesPagado, "Segunda")
+            val gastosOriginales = repositorio.observarMovimientos().first()
+
+            val originales = repositorio.observarPagosConCategoria().first()
+            assertTrue(runCatching { prepararEdicionDeuda(originales, "Equipo", null, 20002, false, null, zona) }.isFailure)
+            val conservar = prepararEdicionDeuda(originales, "Equipo", null, 80000, false, null, zona)
+            assertEquals(20000L, conservar.abonado)
+            assertEquals(60000L, conservar.saldo)
+            assertTrue(conservar.cambiosPorMes.isEmpty())
+            repositorio.editarDeuda(conservar, zona)
+            assertEquals(gastosOriginales, repositorio.observarMovimientos().first())
+            assertEquals(listOf(10000L, 10000L, 20000L, 20000L, 20000L), repositorio.observarPagos().first().map { it.monto })
+
+            val despues = repositorio.observarPagosConCategoria().first()
+            val retroactivo = prepararEdicionDeuda(despues, "Equipo", null, 85000, true, null, zona)
+            assertEquals(mapOf(YearMonth.from(primerMesPagado) to 7000L, YearMonth.from(segundoMesPagado) to 7000L),
+                retroactivo.cambiosPorMes)
+            val segundoGasto = gastosOriginales.first()
+            val datosGasto = NuevoMovimiento("Equipo", TipoMovimiento.Gasto, 10000, primerMesPagado, null, "Segunda")
+            repositorio.editarMovimiento(segundoGasto.id, datosGasto)
+            assertTrue(runCatching { repositorio.editarDeuda(retroactivo, zona) }.exceptionOrNull() is IllegalArgumentException)
+            assertEquals(despues.map { it.pago }, repositorio.observarPagos().first())
+            assertEquals(listOf(10000L, 10000L), repositorio.observarMovimientos().first().map { it.monto })
+
+            repositorio.editarMovimiento(segundoGasto.id, datosGasto.copy(fecha = segundoMesPagado))
+            val plan = prepararEdicionDeuda(repositorio.observarPagosConCategoria().first(), "Equipo", null, 85000, true, null, zona)
+            repositorio.editarDeuda(plan, zona)
+            assertEquals(ids, repositorio.observarPagos().first().map { it.id })
+            assertEquals(List(5) { 17000L }, repositorio.observarPagos().first().map { it.monto })
+            assertEquals(gastosOriginales.map { it.copy(monto = 17000L) }, repositorio.observarMovimientos().first())
+        } finally {
+            base.close()
+        }
+    }
+
+    @Test
+    fun reprogramaCuotasYEliminaDeudaConOpcionesParaElHistorial() = runBlocking {
+        val base = Room.inMemoryDatabaseBuilder(contexto, BaseDatosPayRoutine::class.java).build()
+        try {
+            val repositorio = RepositorioFinanzas(base)
+            repositorio.registrarUsuario("María Pérez", "Mari")
+            val usuarioId = requireNotNull(repositorio.observarUsuario().first()).id
+            val zona = ZoneId.systemDefault()
+            val hoy = LocalDate.now(zona)
+            val cronograma = generarCronogramaCuotas(30000, 3, hoy, PeriodicidadCuotas.Mensual, AjusteCuota.Ultima)
+            val id = repositorio.registrarDeuda(NuevaDeudaEnCuotas("Equipo", 30000, null, 0, cronograma, OpcionesAvisoPago())).toInt()
+            repositorio.pagarVencimientos(listOf(id), hoy, "")
+            val originales = repositorio.observarPagosConCategoria().first()
+            val proximo = hoy.plusWeeks(2)
+            val plan = prepararEdicionDeuda(originales, "Equipo", null, 43000, false,
+                ReprogramacionCuotas(4, proximo, PeriodicidadCuotas.Semanal), zona)
+            repositorio.editarDeuda(plan, zona)
+            val editados = repositorio.observarPagosConCategoria().first()
+            assertEquals(originales.map { it.pago.id }, editados.take(3).map { it.pago.id })
+            assertEquals(listOf(hoy, proximo, proximo.plusWeeks(1), proximo.plusWeeks(2)),
+                editados.map { it.pago.fechaVencimiento.toInstant().atZone(zona).toLocalDate() })
+            assertEquals(3, base.recordatorioPagoDao().pendientesSeleccionados().size)
+            assertTrue(runCatching { repositorio.eliminarPago(id, EliminacionPago.SinPagos) }.isFailure)
+
+            repositorio.eliminarPago(id, EliminacionPago.ConservarPagos)
+            val estado = EstadoPagos(cargando = false, pagos = repositorio.observarPagosConCategoria().first())
+            assertTrue(estado.pendientes.isEmpty())
+            assertTrue(estado.cuotasPorObligacion.isEmpty())
+            assertTrue(estado.realizados(zona).single().fila.obligacionEliminada)
+            val conservado = repositorio.observarMovimientosConCategoria().first().single()
+            assertTrue(conservado.pagoEliminado)
+            assertEquals(10000L, conservado.movimiento.monto)
+            assertTrue(repositorio.observarConfiguracionesAvisosPago(usuarioId).first().isEmpty())
+            assertTrue(base.recordatorioPagoDao().seleccionados().first().isEmpty())
+            assertTrue(runCatching { repositorio.deshacerPago(id, conservado.movimiento.id) }.isFailure)
+
+            val otra = repositorio.registrarDeuda(NuevaDeudaEnCuotas("Otra deuda", 30000, null, 0, cronograma)).toInt()
+            repositorio.pagarVencimientos(listOf(otra), hoy, "")
+            repositorio.eliminarPago(otra, EliminacionPago.DeshacerPagos)
+            assertEquals(listOf(conservado), repositorio.observarMovimientosConCategoria().first())
+            assertEquals(id, repositorio.observarPagos().first().single().id)
+        } finally {
+            base.close()
+        }
+    }
+
+    @Test
+    fun editaYEliminaPagoUnicoPendienteConSuRecordatorio() = runBlocking {
+        val base = Room.inMemoryDatabaseBuilder(contexto, BaseDatosPayRoutine::class.java).build()
+        try {
+            val repositorio = RepositorioFinanzas(base)
+            repositorio.registrarUsuario("María Pérez", "Mari")
+            val zona = ZoneId.systemDefault()
+            val hoy = LocalDate.now(zona)
+            val categoria = repositorio.observarCategorias().first().first { it.tipo == TipoMovimiento.Gasto }
+            val id = repositorio.registrarPagoUnico(NuevoPagoUnico("Luz", 10000, hoy, categoria.id, OpcionesAvisoPago())).toInt()
+            val anterior = repositorio.observarPagos().first().single()
+            repositorio.editarVencimiento(anterior, NuevoPagoUnico("Luz corregida", 12000, hoy.plusDays(5), null), zona)
+            val editado = repositorio.observarPagosConCategoria().first().single()
+            assertEquals(id, editado.pago.id)
+            assertEquals("Luz corregida", editado.nombreObligacion)
+            assertNull(editado.categoriaId)
+            assertEquals(12000L, editado.pago.monto)
+            assertEquals(hoy.plusDays(5), editado.pago.fechaVencimiento.toInstant().atZone(zona).toLocalDate())
+            assertEquals(id, base.recordatorioPagoDao().pendientesSeleccionados().single().pago.id)
+            assertTrue(runCatching { repositorio.editarVencimiento(anterior, NuevoPagoUnico("Otro", 1, hoy, null), zona) }.isFailure)
+            repositorio.eliminarPago(id, EliminacionPago.SinPagos)
+            assertTrue(repositorio.observarPagos().first().isEmpty())
+            assertTrue(base.recordatorioPagoDao().seleccionados().first().isEmpty())
         } finally {
             base.close()
         }
@@ -270,7 +396,15 @@ class PagosRoomTest {
                 val pendiente = repositorio.observarPagosPendientes().first().single()
                 assertEquals("Pendiente anterior", pendiente.pago.descripcion)
                 assertNull(pendiente.nombreCategoria)
-                assertEquals(12, base.openHelper.readableDatabase.version)
+                assertEquals(13, base.openHelper.readableDatabase.version)
+                val zona = ZoneId.systemDefault()
+                val vencimiento = LocalDate.now(zona).plusDays(3)
+                repositorio.editarVencimiento(pendiente.pago, NuevoPagoUnico("Cuota anterior", 22000, vencimiento, null), zona)
+                val editada = repositorio.observarPagosPendientes().first().single().pago
+                assertEquals(pendiente.pago.id, editada.id)
+                assertTrue(editada.esCuota)
+                assertEquals(pendiente.pago.cuotaActual, editada.cuotaActual)
+                assertEquals(22000L, editada.monto)
             } finally {
                 base.close()
             }
@@ -300,7 +434,7 @@ class PagosRoomTest {
             try {
                 val repositorio = RepositorioFinanzas(base)
                 val cuotas = repositorio.observarPagosConCategoria().first()
-                assertEquals(12, base.openHelper.readableDatabase.version)
+                assertEquals(13, base.openHelper.readableDatabase.version)
                 assertEquals(listOf(8, 8), cuotas.map { it.pago.obligacionId })
                 assertEquals(listOf(true, false), cuotas.map { it.pago.pagado })
                 assertEquals("Computación", cuotas.first().nombreObligacion)
@@ -328,7 +462,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(12, base.openHelper.readableDatabase.version)
+                assertEquals(13, base.openHelper.readableDatabase.version)
                 assertEquals("recordatorio", repositorio.obtenerRecordatorio()?.programacionId)
                 assertTrue(repositorio.existePresupuesto(YearMonth.of(2026, 11)))
                 val pago = repositorio.observarPagos().first().single()
@@ -356,7 +490,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(12, base.openHelper.readableDatabase.version)
+                assertEquals(13, base.openHelper.readableDatabase.version)
                 val anterior = repositorio.observarPagos().first().first()
                 assertTrue(anterior.pagado)
                 assertNull(anterior.movimientoId)
@@ -386,7 +520,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(12, base.openHelper.readableDatabase.version)
+                assertEquals(13, base.openHelper.readableDatabase.version)
                 assertEquals(17, repositorio.observarPagos().first().single().movimientoId)
                 assertEquals(7, repositorio.observarMovimientosConCategoria().first().single().pagoId)
                 assertTrue(repositorio.observarConfiguracionesAvisosPago("perfil-v8").first().isEmpty())
@@ -460,7 +594,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(12, base.openHelper.readableDatabase.version)
+                assertEquals(13, base.openHelper.readableDatabase.version)
                 val categoria = repositorio.observarCategorias().first().single()
                 assertNull(categoria.icono)
                 repositorio.prepararCategoriasIniciales()
@@ -472,6 +606,37 @@ class PagosRoomTest {
                 assertEquals(7, repositorio.observarMovimientosConCategoria().first().single().pagoId)
                 assertEquals(42, repositorio.observarPresupuestos().first().single().categoriaId)
                 assertEquals("Equipo y servicios", repositorio.observarPagosConCategoria().first().single().nombreCategoria)
+            } finally {
+                base.close()
+            }
+        } finally {
+            contexto.deleteDatabase(nombre)
+        }
+        Unit
+    }
+
+    @Test
+    fun migraVersionDoceYConservaObligacionesYMovimientosExistentes() = runBlocking {
+        val nombre = "pagos-v12-${UUID.randomUUID()}.db"
+        try {
+            prepararBaseAnterior(nombre, 12) {
+                execSQL("INSERT INTO Movimiento (id, tipo, monto, fecha, nombre) VALUES (17, 'Gasto', 10000, 0, 'Equipo')")
+                execSQL("INSERT INTO ObligacionPago VALUES (8, 'Equipo', NULL)")
+                execSQL("INSERT INTO PagoPendiente VALUES (7, 'Cuota pagada', 10000, 0, 1, 1, 2, 1, 8, 17)")
+                execSQL("INSERT INTO PagoPendiente VALUES (9, 'Cuota pendiente', 10000, 1, 1, 2, 2, 0, 8, NULL)")
+            }
+            val base = BaseDatosPayRoutine.crear(contexto, nombre)
+            try {
+                val repositorio = RepositorioFinanzas(base)
+                val estado = EstadoPagos(cargando = false, pagos = repositorio.observarPagosConCategoria().first())
+                assertEquals(13, base.openHelper.readableDatabase.version)
+                assertEquals(9, estado.pendientes.single().pago.id)
+                assertFalse(estado.pagos.any { it.obligacionEliminada })
+                assertEquals(listOf(7, 9), estado.cuotasPorObligacion.getValue(8).map { it.pago.id })
+                val gasto = repositorio.observarMovimientosConCategoria().first().single()
+                assertEquals(7, gasto.pagoId)
+                assertEquals(10000L, gasto.movimiento.monto)
+                assertFalse(gasto.pagoEliminado)
             } finally {
                 base.close()
             }

@@ -164,6 +164,7 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
     private suspend fun configurarAvisoPago(usuarioId: String, pagoId: Int, opciones: OpcionesAvisoPago?) {
         val pago = pagoPendienteDao.buscarPorId(pagoId) ?: return
         val obligacion = pago.obligacionId
+        if (obligacion?.let { obligacionPagoDao.buscarPorId(it)?.eliminada } == true) return
         val clave = claveAvisoPago(obligacion, pago.id)
         val cuotas = obligacion?.let { pagoPendienteDao.obtenerCuotas(it) } ?: listOf(pago)
         val ids = cuotas.map { it.id }
@@ -275,12 +276,124 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
         id
     }
 
-    private suspend fun registrarObligacion(nombre: String, categoriaId: Int?): Int {
+    private suspend fun validarObligacion(nombre: String, categoriaId: Int?) {
         require(nombre.isNotBlank()) { "El nombre del pago es obligatorio" }
         require(categoriaId == null || categoriaDao.buscarPorId(categoriaId)?.tipo == TipoMovimiento.Gasto) {
             "La categoría del pago debe ser de gasto"
         }
+    }
+
+    private suspend fun registrarObligacion(nombre: String, categoriaId: Int?): Int {
+        validarObligacion(nombre, categoriaId)
         return obligacionPagoDao.insertar(ObligacionPago(nombre = nombre, categoriaId = categoriaId)).toInt()
+    }
+
+    internal suspend fun editarVencimiento(anterior: PagoPendiente, datos: NuevoPagoUnico, zona: ZoneId) =
+        baseDatos.withTransaction {
+            val actual = pagoPendienteDao.buscarPorId(anterior.id)
+            require(actual == anterior && !anterior.pagado) {
+                "El pago cambió. Vuelve a abrirlo para editarlo."
+            }
+            require(datos.monto in 1..MONTO_MAXIMO_EXACTO && datos.vencimiento.year in aniosCronograma) {
+                "Revisa el monto y la fecha de vencimiento."
+            }
+            val nombre = datos.nombre.trim()
+            validarObligacion(nombre, datos.categoriaId)
+            val obligacion = anterior.obligacionId?.let { obligacionPagoDao.buscarPorId(it) }
+            require(obligacion?.eliminada != true) { "Este pago fue eliminado." }
+            require(obligacion == null || pagoPendienteDao.obtenerCuotas(obligacion.id).size == 1) {
+                "Edita las cuotas desde el detalle de la deuda."
+            }
+            val obligacionId = if (obligacion != null) {
+                obligacionPagoDao.actualizar(obligacion.copy(nombre = nombre, categoriaId = datos.categoriaId))
+                obligacion.id
+            } else obligacionPagoDao.insertar(ObligacionPago(nombre = nombre, categoriaId = datos.categoriaId)).toInt()
+            val vencimiento = anterior.conservarOActualizarVencimiento(datos.vencimiento, zona)
+            pagoPendienteDao.actualizar(anterior.copy(
+                descripcion = nombre, monto = datos.monto, fechaVencimiento = vencimiento, obligacionId = obligacionId,
+            ))
+            if (obligacion == null) {
+                val claveAnterior = claveAvisoPago(null, anterior.id)
+                avisoPagoDao.configuracion(claveAnterior)?.let {
+                    avisoPagoDao.eliminarConfiguracion(claveAnterior)
+                    avisoPagoDao.guardarPreferencias(it.copy(
+                        clave = claveAvisoPago(obligacionId, anterior.id), obligacionId = obligacionId, pagoAnteriorId = null,
+                    ))
+                }
+            }
+            if (vencimiento != anterior.fechaVencimiento) avisoPagoDao.reiniciarVencimiento(anterior.id)
+        }
+
+    internal suspend fun editarDeuda(plan: EdicionDeuda, zona: ZoneId) = baseDatos.withTransaction {
+        validarObligacion(plan.nombre, plan.categoriaId)
+        val inicial = plan.originales.first()
+        val obligacion = requireNotNull(inicial.pago.obligacionId?.let { obligacionPagoDao.buscarPorId(it) }) {
+            "La deuda ya no está disponible."
+        }
+        val actuales = pagoPendienteDao.obtenerCuotas(obligacion.id)
+        require(!obligacion.eliminada && obligacion.nombre == inicial.nombreObligacion &&
+            obligacion.categoriaId == inicial.categoriaId && actuales == plan.originales.map { it.pago }.sortedBy { it.id }) {
+            "La deuda cambió. Vuelve a revisar los cambios antes de guardarlos."
+        }
+        val idsConservados = plan.cuotas.mapNotNull { it.original?.pago?.id }.toSet()
+        actuales.filterNot { it.id in idsConservados }.forEach { pagoPendienteDao.eliminar(it) }
+        obligacionPagoDao.actualizar(obligacion.copy(nombre = plan.nombre, categoriaId = plan.categoriaId))
+        val configurarAvisos = avisoPagoDao.configuracion(claveAvisoPago(obligacion.id, inicial.pago.id))?.activo == true
+        val nuevosAvisos = mutableListOf<RecordatorioPago>()
+        for (cuota in plan.cuotas) {
+            val original = cuota.original?.pago
+            val fecha = original?.conservarOActualizarVencimiento(cuota.vencimiento, zona)
+                ?: Date.from(cuota.vencimiento.atStartOfDay(zona).toInstant())
+            val actualizada = PagoPendiente(
+                id = original?.id ?: 0, descripcion = "${plan.nombre} · Cuota ${cuota.numero} de ${plan.cuotas.size}",
+                monto = cuota.monto, fechaVencimiento = fecha, esCuota = true, cuotaActual = cuota.numero,
+                totalCuotas = plan.cuotas.size, pagado = cuota.pagada, obligacionId = obligacion.id,
+                movimientoId = original?.movimientoId,
+            )
+            if (original == null) {
+                val id = pagoPendienteDao.insertar(actualizada).toInt()
+                if (configurarAvisos) nuevosAvisos.add(RecordatorioPago(id))
+            } else if (actualizada != original) {
+                if (original.movimientoId != null && cuota.monto != original.monto) {
+                    val movimiento = movimientoDao.buscarPorId(original.movimientoId)
+                    require(movimiento != null && movimiento.fecha == cuota.original.fechaPago && movimiento.monto == original.monto) {
+                        "Un gasto cambió. Vuelve a revisar la vista previa antes de guardar."
+                    }
+                    movimientoDao.actualizar(movimiento.copy(monto = cuota.monto))
+                }
+                pagoPendienteDao.actualizar(actualizada)
+                if (fecha != original.fechaVencimiento) avisoPagoDao.reiniciarVencimiento(original.id)
+            }
+        }
+        if (nuevosAvisos.isNotEmpty()) avisoPagoDao.seleccionar(nuevosAvisos)
+    }
+
+    private fun PagoPendiente.conservarOActualizarVencimiento(vencimiento: LocalDate, zona: ZoneId): Date =
+        if (fechaVencimiento.toInstant().atZone(zona).toLocalDate() == vencimiento) fechaVencimiento
+        else Date.from(vencimiento.atStartOfDay(zona).toInstant())
+
+    internal suspend fun eliminarPago(id: Int, decision: EliminacionPago) = baseDatos.withTransaction {
+        val pago = requireNotNull(pagoPendienteDao.buscarPorId(id)) { "El pago ya no está disponible." }
+        val obligacion = pago.obligacionId?.let { obligacionPagoDao.buscarPorId(it) }
+        require(obligacion?.eliminada != true) { "Este pago fue eliminado." }
+        val vencimientos = obligacion?.let { pagoPendienteDao.obtenerCuotas(it.id) } ?: listOf(pago)
+        require(vencimientos.size > 1 || !pago.pagado) { "Deshaz el pago antes de eliminarlo." }
+        require((decision != EliminacionPago.SinPagos) == vencimientos.any { it.pagado }) {
+            "Los pagos realizados cambiaron. Vuelve a abrir la confirmación."
+        }
+        val conservar = decision == EliminacionPago.ConservarPagos
+        val clave = claveAvisoPago(obligacion?.id, pago.id)
+        vencimientos.map { it.id }.chunked(400).forEach { avisoPagoDao.deseleccionar(it) }
+        avisoPagoDao.eliminarConfiguracion(clave)
+        for (vencimiento in vencimientos) {
+            if (conservar && vencimiento.pagado) continue
+            pagoPendienteDao.eliminar(vencimiento)
+            vencimiento.movimientoId?.let { movimientoDao.eliminarPorId(it) }
+        }
+        if (obligacion != null) {
+            if (conservar) obligacionPagoDao.actualizar(obligacion.copy(eliminada = true))
+            else obligacionPagoDao.eliminarPorId(obligacion.id)
+        }
     }
 
     internal suspend fun pagarVencimientos(ids: List<Int>, fecha: LocalDate, nota: String) = baseDatos.withTransaction {
@@ -312,6 +425,10 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
     }
 
     internal suspend fun deshacerPago(id: Int, movimientoId: Int) = baseDatos.withTransaction {
+        val pago = pagoPendienteDao.buscarPorId(id)
+        require(pago?.obligacionId?.let { obligacionPagoDao.buscarPorId(it)?.eliminada } != true) {
+            "El pago original fue eliminado."
+        }
         if (pagoPendienteDao.deshacerPago(id, movimientoId) == 1) {
             check(movimientoDao.eliminarPorId(movimientoId) == 1)
         }

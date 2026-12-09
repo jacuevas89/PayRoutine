@@ -14,6 +14,7 @@ data class MovimientoConCategoria(
     @Embedded val movimiento: Movimiento,
     val categoria: String,
     val pagoId: Int? = null,
+    val pagoEliminado: Boolean = false,
 )
 
 @Dao
@@ -41,9 +42,11 @@ interface MovimientoDao {
     suspend fun reasignarCategoria(origen: Int, destino: Int?, tipo: TipoMovimiento)
 
     @Query("""
-        SELECT Movimiento.*, COALESCE(Categoria.nombre, 'Sin categoría') AS categoria, PagoPendiente.id AS pagoId
+        SELECT Movimiento.*, COALESCE(Categoria.nombre, 'Sin categoría') AS categoria, PagoPendiente.id AS pagoId,
+               COALESCE(ObligacionPago.eliminada, 0) AS pagoEliminado
         FROM Movimiento LEFT JOIN Categoria ON Categoria.id = Movimiento.categoria_id
         LEFT JOIN PagoPendiente ON PagoPendiente.movimiento_id = Movimiento.id
+        LEFT JOIN ObligacionPago ON ObligacionPago.id = PagoPendiente.obligacion_id
         ORDER BY Movimiento.fecha DESC, Movimiento.id DESC
     """)
     fun observarConCategoria(): Flow<List<MovimientoConCategoria>>

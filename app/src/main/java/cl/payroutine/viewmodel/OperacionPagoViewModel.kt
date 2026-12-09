@@ -6,7 +6,12 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cl.payroutine.PayRoutineApplication
+import cl.payroutine.datos.local.entidad.PagoPendiente
+import cl.payroutine.datos.repositorio.EdicionDeuda
+import cl.payroutine.datos.repositorio.EliminacionPago
+import cl.payroutine.datos.repositorio.NuevoPagoUnico
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -30,6 +35,18 @@ internal class OperacionPagoViewModel(aplicacion: Application) : AndroidViewMode
         repositorio.deshacerPago(id, movimientoId)
     }
 
+    fun editarPago(anterior: PagoPendiente, datos: NuevoPagoUnico, zona: ZoneId) = ejecutar {
+        repositorio.editarVencimiento(anterior, datos, zona)
+    }
+
+    fun editarDeuda(plan: EdicionDeuda, zona: ZoneId) = ejecutar {
+        repositorio.editarDeuda(plan, zona)
+    }
+
+    fun eliminar(id: Int, decision: EliminacionPago) = ejecutar {
+        repositorio.eliminarPago(id, decision)
+    }
+
     fun limpiar() {
         if (!estadoInterno.value.guardando) estadoInterno.value = EstadoOperacionPago()
     }
@@ -45,7 +62,7 @@ internal class OperacionPagoViewModel(aplicacion: Application) : AndroidViewMode
             } catch (error: IllegalArgumentException) {
                 estadoInterno.value = EstadoOperacionPago(error = error.message ?: "Revisa los datos del pago.")
             } catch (error: SQLiteException) {
-                Log.e("OperacionPago", "Error al registrar o deshacer el pago", error)
+                Log.e("OperacionPago", "No se pudo guardar la operación de pago", error)
                 estadoInterno.value = EstadoOperacionPago(error = "No se pudo guardar el cambio. Vuelve a intentarlo.")
             }
         }

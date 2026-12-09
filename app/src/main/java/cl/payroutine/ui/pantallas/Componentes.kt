@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -229,7 +230,7 @@ internal fun Segmentos(opciones: List<String>, activa: Int, seleccionar: ((Int) 
     val fondoActivo = if (oscuro) AzulNoche else Superficie
     val textoActivo = if (oscuro) TextoSobreAcento else AzulNoche
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().selectableGroup()
             .deslizarHorizontal(
                 avanzar = seleccionar?.takeIf { activa < opciones.lastIndex }?.let { { it(activa + 1) } },
                 regresar = seleccionar?.takeIf { activa > 0 }?.let { { it(activa - 1) } },
@@ -242,7 +243,9 @@ internal fun Segmentos(opciones: List<String>, activa: Int, seleccionar: ((Int) 
             Box(
                 Modifier.weight(1f).heightIn(min = 37.dp).clip(forma)
                     .background(if (indice == activa) fondoActivo else Color.Transparent)
-                    .then(if (seleccionar == null) Modifier else Modifier.clickable { seleccionar(indice) }),
+                    .then(if (seleccionar == null) Modifier else Modifier.selectable(indice == activa, role = Role.Tab) {
+                        seleccionar(indice)
+                    }),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(opcion, fontSize = 14.sp,

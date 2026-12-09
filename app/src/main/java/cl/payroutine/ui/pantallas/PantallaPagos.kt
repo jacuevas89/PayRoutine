@@ -9,11 +9,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,8 +34,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import cl.payroutine.datos.local.dao.PagoConCategoria
 import cl.payroutine.datos.local.entidad.PagoPendiente
+import cl.payroutine.datos.repositorio.EliminacionPago
 import cl.payroutine.ui.theme.*
 import cl.payroutine.viewmodel.EstadoOperacionPago
 import cl.payroutine.viewmodel.EstadoPagos
@@ -220,13 +226,24 @@ internal fun PantallaDetallePago(
     pagar: (List<Int>, LocalDate, String) -> Unit,
     deshacer: (Int, Int) -> Unit,
     limpiarOperacion: () -> Unit,
+    editar: (Int) -> Unit,
+    eliminar: (Int, EliminacionPago) -> Unit,
     volver: () -> Unit,
 ) {
-    val fila = estado.pagos.firstOrNull { it.pago.id == id }
-    val cuotas = estado.cuotasPorObligacion[fila?.pago?.obligacionId].orEmpty()
+    val directa = estado.pagos.firstOrNull { it.pago.id == id && !it.obligacionEliminada }
+    var obligacionVisitada by rememberSaveable(id) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(directa) {
+        if (directa?.pago?.esCuota == true) obligacionVisitada = directa.pago.obligacionId
+    }
+    val cuotas = estado.cuotasPorObligacion[directa?.pago?.obligacionId ?: obligacionVisitada].orEmpty()
+    val fila = directa ?: cuotas.firstOrNull()
+    val esDeuda = cuotas.isNotEmpty()
+    val idEdicion = if (esDeuda) cuotas.minBy { it.pago.cuotaActual ?: 0 }.pago.id else fila?.pago?.id
     var idConfirmado by rememberSaveable { mutableStateOf<Int?>(null) }
     var movimientoConfirmado by rememberSaveable { mutableStateOf<Int?>(null) }
+    var confirmarEliminacion by rememberSaveable { mutableStateOf(false) }
     val vencimientoConfirmado = estado.pagos.firstOrNull { it.pago.id == idConfirmado }
+    BackHandler(enabled = operacion.guardando) {}
     fun iniciarOperacion(vencimiento: PagoConCategoria) {
         limpiarOperacion()
         movimientoConfirmado = vencimiento.pago.movimientoId
@@ -238,7 +255,24 @@ internal fun PantallaDetallePago(
         limpiarOperacion()
     }
     LaunchedEffect(operacion.completada) {
-        if (operacion.completada) cerrarOperacion()
+        if (operacion.completada) {
+            if (confirmarEliminacion) volver() else cerrarOperacion()
+        }
+    }
+    val editarActual = { idEdicion?.let(editar); Unit }
+    val solicitarEliminacion = {
+        limpiarOperacion()
+        confirmarEliminacion = true
+    }
+    if (confirmarEliminacion && fila != null && idEdicion != null) {
+        DialogoEliminarPago(
+            nombre = fila.nombreObligacion ?: fila.pago.descripcion,
+            esDeuda = esDeuda,
+            tienePagadas = cuotas.any { it.pago.pagado },
+            operacion = operacion,
+            cerrar = { confirmarEliminacion = false; limpiarOperacion() },
+            confirmar = { eliminar(idEdicion, it) },
+        )
     }
     if (vencimientoConfirmado != null) {
         val movimientoId = movimientoConfirmado
@@ -251,8 +285,11 @@ internal fun PantallaDetallePago(
         }
     }
 
-    if (fila != null && cuotas.size >= 2) {
-        DetalleDeuda(fila, cuotas.sortedBy { it.pago.cuotaActual }, fecha, ::iniciarOperacion, volver)
+    if (fila != null && esDeuda) {
+        DetalleDeuda(
+            fila, cuotas.sortedBy { it.pago.cuotaActual }, fecha, ::iniciarOperacion,
+            editarActual, solicitarEliminacion, volver,
+        )
         return
     }
     Column(Modifier.fillMaxSize()) {
@@ -281,6 +318,9 @@ internal fun PantallaDetallePago(
                         Destacado(fila.nombreCategoria ?: "Sin categoría")
                     }
                     AccionVencimiento(fila) { iniciarOperacion(fila) }
+                    if (!pago.pagado) {
+                        AccionesEditarYEliminar("pago", editarActual, solicitarEliminacion)
+                    }
                 }
             }
         }
@@ -293,6 +333,8 @@ private fun DetalleDeuda(
     cuotas: List<PagoConCategoria>,
     fecha: FechaLocal,
     operar: (PagoConCategoria) -> Unit,
+    editar: () -> Unit,
+    eliminar: () -> Unit,
     volver: () -> Unit,
 ) {
     val (pagadas, pendientes) = cuotas.partition { it.pago.pagado }
@@ -334,6 +376,7 @@ private fun DetalleDeuda(
                     Etiqueta("${pendientes.size} cuotas pendientes · Próxima: ${siguiente.pago.etiquetaCuota()}")
                 }
             }
+            item { AccionesEditarYEliminar("deuda", editar, eliminar) }
             item { Destacado("Cronograma de cuotas") }
             items(cuotas, key = { it.pago.id }) { cuota ->
                 val vencimiento = cuota.diaVencimiento(fecha)
@@ -348,6 +391,70 @@ private fun DetalleDeuda(
             }
         }
     }
+}
+
+@Composable
+private fun AccionesEditarYEliminar(tipo: String, editar: () -> Unit, eliminar: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = editar, modifier = Modifier.weight(1f)) { Text("Editar $tipo") }
+        TextButton(
+            onClick = eliminar, modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.textButtonColors(contentColor = RojoGasto),
+        ) { Text("Eliminar $tipo") }
+    }
+}
+
+@Composable
+private fun DialogoEliminarPago(
+    nombre: String,
+    esDeuda: Boolean,
+    tienePagadas: Boolean,
+    operacion: EstadoOperacionPago,
+    cerrar: () -> Unit,
+    confirmar: (EliminacionPago) -> Unit,
+) {
+    var decision by rememberSaveable(tienePagadas) {
+        mutableStateOf(if (tienePagadas) EliminacionPago.ConservarPagos else EliminacionPago.SinPagos)
+    }
+    val bloqueado = operacion.guardando || operacion.completada
+    AlertDialog(
+        onDismissRequest = { if (!bloqueado) cerrar() },
+        title = { Text(if (esDeuda) "¿Eliminar deuda?" else "¿Eliminar pago?") },
+        text = {
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (esDeuda) "Se eliminará «$nombre» junto con sus cuotas pendientes y recordatorios."
+                    else "Se eliminará «$nombre» junto con su recordatorio.")
+                if (tienePagadas) {
+                    val opciones = listOf(
+                        EliminacionPago.ConservarPagos to "Conservar los pagos realizados",
+                        EliminacionPago.DeshacerPagos to "Deshacer los pagos y eliminar sus gastos del historial",
+                    )
+                    opciones.forEach { (opcion, etiqueta) ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = decision == opcion, enabled = !bloqueado, role = Role.RadioButton,
+                                onClick = { decision = opcion },
+                            ).padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = decision == opcion, onClick = null, enabled = !bloqueado)
+                            Text(etiqueta)
+                        }
+                    }
+                }
+                operacion.error?.let { Text(it, color = RojoGasto) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { confirmar(decision) }, enabled = !bloqueado,
+                colors = ButtonDefaults.textButtonColors(contentColor = RojoGasto),
+            ) { Text(if (operacion.guardando) "Eliminando…" else "Eliminar") }
+        },
+        dismissButton = { TextButton(onClick = cerrar, enabled = !bloqueado) { Text("Cancelar") } },
+        properties = DialogProperties(dismissOnBackPress = !bloqueado, dismissOnClickOutside = !bloqueado),
+    )
 }
 
 @Composable

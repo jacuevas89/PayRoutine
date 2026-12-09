@@ -35,9 +35,10 @@ internal data class EstadoPagos(
     val pagos: List<PagoConCategoria> = emptyList(),
     val errorCarga: Boolean = false,
 ) {
-    val pendientes = pagos.filterNot { it.pago.pagado }
-    val cuotasPorObligacion = pagos.filter { it.pago.esCuota && it.pago.obligacionId != null }
+    val pendientes = pagos.filterNot { it.pago.pagado || it.obligacionEliminada }
+    val cuotasPorObligacion = pagos.filter { it.pago.esCuota && it.pago.obligacionId != null && !it.obligacionEliminada }
         .groupBy { it.pago.obligacionId }
+        .filterValues { it.size >= 2 }
     val deudasSaldadas = cuotasPorObligacion.values.mapNotNull { cuotas ->
         cuotas.firstOrNull()?.takeIf { cuotas.all { fila -> fila.pago.pagado } }
     }
@@ -49,7 +50,10 @@ internal data class EstadoPagos(
     }.sortedWith(compareByDescending<PagoRealizado> { it.fechaPago }.thenByDescending { it.movimientoId })
 }
 
-internal data class PagoRealizado(val fila: PagoConCategoria, val fechaPago: LocalDate, val movimientoId: Int)
+internal data class PagoRealizado(val fila: PagoConCategoria, val fechaPago: LocalDate, val movimientoId: Int) {
+    val descripcion = fila.nombreGasto?.takeIf { it.isNotBlank() } ?: fila.pago.descripcion
+    val categoria = if (fila.nombreGasto != null) fila.categoriaGasto else fila.nombreCategoria
+}
 
 class FinanzasViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
     private val repositorio = (aplicacion as PayRoutineApplication).repositorio
