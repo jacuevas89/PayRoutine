@@ -1,6 +1,7 @@
 package cl.payroutine.ui.pantallas
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import cl.payroutine.datos.local.entidad.ConsejoAhorro
 import cl.payroutine.datos.local.EstadoConsejoInicio
@@ -174,8 +175,10 @@ internal fun PantallaInicio(
                 datos == null -> Etiqueta("Cargando movimientos…")
                 datos.recientes.isEmpty() -> Etiqueta("Todavía no tienes movimientos registrados.")
                 else -> datos.recientes.forEach { fila ->
-                    TarjetaMovimiento(fila, datos.fecha.zona, editarMovimiento, eliminarMovimiento) {
-                        verMovimiento(fila.movimiento.id)
+                    key(fila.movimiento.id) {
+                        TarjetaMovimiento(fila, datos.fecha.zona, editarMovimiento, eliminarMovimiento) {
+                            verMovimiento(fila.movimiento.id)
+                        }
                     }
                 }
             }

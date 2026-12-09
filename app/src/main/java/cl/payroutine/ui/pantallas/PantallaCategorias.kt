@@ -121,7 +121,10 @@ internal fun PantallaCategorias(
 private fun TarjetaCategoria(fila: CategoriaConUso, editar: () -> Unit, eliminar: () -> Unit) {
     val apariencia = aparienciaCategoria(fila.categoria)
     val cantidad = fila.cantidadMovimientosDelMes
-    TarjetaConAcciones(editar = editar, eliminar = eliminar, accionesJuntas = true) {
+    TarjetaConAccionesDeslizables(listOf(
+        AccionDeslizable(TipoAccionDeslizable.Eliminar, eliminar),
+        AccionDeslizable(TipoAccionDeslizable.Editar, editar),
+    )) {
         Tarjeta(Modifier.fillMaxWidth(), relleno = 12) {
             Row(
                 Modifier.fillMaxWidth(),

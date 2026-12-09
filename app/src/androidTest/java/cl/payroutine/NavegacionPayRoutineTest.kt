@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cl.payroutine.datos.local.dao.MovimientoConCategoria
 import cl.payroutine.datos.local.dao.PagoConCategoria
@@ -26,6 +27,8 @@ import cl.payroutine.viewmodel.calcularInicio
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Date
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,15 +44,62 @@ class NavegacionPayRoutineTest {
         ver("Hola, Mari")
         deslizar("Hola, Mari", avanzar = true)
         ver("Elegir mes y año")
-        compose.onNode(hasText("Alimentación ·", substring = true) and hasClickAction()).performTouchInput {
-            swipe(Offset(width * 0.8f, center.y), Offset(width * 0.15f, center.y))
+        val tarjeta = compose.onNode(hasText("Alimentación ·", substring = true) and hasClickAction())
+        val inicial = tarjeta.getUnclippedBoundsInRoot().left
+        tarjeta.performTouchInput {
+            down(Offset(width * 0.2f, center.y))
+            moveBy(Offset(32.dp.toPx(), 0f))
         }
-        ver("Eliminar")
-        compose.onNodeWithText("Presupuesto mensual").assertDoesNotExist()
-        tocar("Eliminar")
+        assertTrue(tarjeta.getUnclippedBoundsInRoot().left > inicial)
+        tarjeta.performTouchInput { up() }
+        assertEquals(inicial, tarjeta.getUnclippedBoundsInRoot().left)
+
+        tarjeta.performTouchInput { swipeRight() }
+        val editar = compose.onNodeWithContentDescription("Editar").assertIsDisplayed()
+        val eliminar = compose.onNodeWithContentDescription("Eliminar").assertIsDisplayed()
+        assertTrue(eliminar.getUnclippedBoundsInRoot().left < editar.getUnclippedBoundsInRoot().left)
+        compose.onNodeWithText("Editar").assertDoesNotExist()
+        compose.onNodeWithText("Eliminar").assertDoesNotExist()
+        ver("Elegir mes y año")
+        eliminar.performClick()
         ver("¿Eliminar movimiento?")
         tocar("Cancelar")
         ver("Compra de prueba")
+    }
+
+    @Test
+    fun desdeInicioYMovimientosUnGastoVinculadoOfreceDeshacerElPago() {
+        val compra = inicio.movimientos.first()
+        val gastoPagado = compra.copy(movimiento = compra.movimiento.copy(nombre = "Pago de prueba"), pagoId = 81)
+        val datos = inicio.copy(movimientos = listOf(gastoPagado) + inicio.movimientos.drop(1))
+        compose.setContent {
+            PayRoutineTheme {
+                NavegacionPayRoutine(EstadoPerfil(cargando = false, usuario = usuario), datos, {}, registrar = { _, _ -> })
+            }
+        }
+        val tarjeta = compose.onNode(hasText("Pago de prueba") and hasClickAction())
+        val editar = compose.onNodeWithContentDescription("Editar")
+        val deshacer = compose.onNodeWithContentDescription("Deshacer pago")
+        for (seccion in listOf("Inicio", "Movimientos")) {
+            if (seccion == "Movimientos") tocar(seccion)
+            tarjeta.performScrollTo().performTouchInput { swipeRight() }
+            deshacer.assertIsDisplayed()
+            editar.assertIsDisplayed()
+            compose.onNodeWithContentDescription("Eliminar").assertDoesNotExist()
+            compose.onNodeWithText("Deshacer pago").assertDoesNotExist()
+
+            if (seccion == "Inicio") {
+                editar.performClick()
+                ver("Editar fecha y nota")
+                volver()
+                tarjeta.performScrollTo().performTouchInput { swipeRight() }
+            }
+            deshacer.performClick()
+            ver("¿Deshacer pago?")
+            ver("«Pago de prueba» volverá a Pendientes y se retirará el gasto.")
+            tocar("Cancelar")
+            volver()
+        }
     }
 
     @Test

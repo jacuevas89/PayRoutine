@@ -236,10 +236,12 @@ internal fun TarjetaMovimiento(
     val color = if (ingreso) VerdeIngreso else RojoGasto
     val fondo = if (ingreso) FondoIngreso else FondoGasto
     val id = fila.movimiento.id
-    TarjetaConAcciones(
-        editar = editar?.let { { it(id) } },
-        eliminar = eliminar?.takeIf { fila.pagoId == null }?.let { { it(id) } },
-    ) {
+    val tipoEliminacion = if (fila.pagoId == null) TipoAccionDeslizable.Eliminar else TipoAccionDeslizable.DeshacerPago
+    val acciones = listOfNotNull(
+        eliminar?.let { AccionDeslizable(tipoEliminacion) { it(id) } },
+        editar?.let { AccionDeslizable(TipoAccionDeslizable.Editar) { it(id) } },
+    )
+    TarjetaConAccionesDeslizables(acciones) {
         FilaTarjeta(fila.titulo(), "${fila.categoria} · ${fila.fechaEnPantalla(zona)}", fila.montoConSigno(),
             if (ingreso) "down" else "up", color, fondo, color, alPulsar)
     }

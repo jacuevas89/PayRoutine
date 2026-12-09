@@ -24,9 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import cl.payroutine.ui.theme.RojoGasto
 import cl.payroutine.ui.theme.VerdeMarca
@@ -77,7 +74,6 @@ internal fun Modifier.deslizarHorizontal(
 internal fun TarjetaConAcciones(
     editar: (() -> Unit)?,
     eliminar: (() -> Unit)?,
-    accionesJuntas: Boolean = false,
     contenido: @Composable () -> Unit,
 ) {
     if (editar == null && eliminar == null) {
@@ -89,31 +85,23 @@ internal fun TarjetaConAcciones(
     val eliminarActual by rememberUpdatedState(eliminar)
     val mostrarIzquierda by rememberUpdatedState<() -> Unit>({ lado = if (lado == 1) 0 else -1 })
     val mostrarDerecha by rememberUpdatedState<() -> Unit>({ lado = if (lado == -1) 0 else 1 })
-    val juntas = accionesJuntas && editar != null && eliminar != null
-    val anchoAccion = 104.dp
-    val espacio = if (juntas) anchoAccion * 2 else anchoAccion
-    val accionesAccesibles = if (juntas) Modifier.semantics {
-        customActions = listOf(
-            CustomAccessibilityAction("Eliminar") { lado = 0; eliminarActual?.invoke(); true },
-            CustomAccessibilityAction("Editar") { lado = 0; editarActual?.invoke(); true },
-        )
-    } else Modifier
+    val espacio = 104.dp
     Box(
         Modifier.fillMaxWidth().deslizarHorizontal(
-            avanzar = mostrarIzquierda.takeIf { lado == 1 || (!juntas && eliminar != null) },
+            avanzar = mostrarIzquierda.takeIf { eliminar != null || lado == 1 },
             regresar = mostrarDerecha.takeIf { editar != null || lado == -1 },
-        ).clipToBounds().then(accionesAccesibles),
+        ).clipToBounds(),
     ) {
         if (lado != 0) {
             Row(Modifier.align(if (lado == 1) Alignment.CenterStart else Alignment.CenterEnd)) {
-                if (eliminar != null && (juntas || lado == -1)) {
-                    TextButton(onClick = { lado = 0; eliminarActual?.invoke() }, modifier = Modifier.width(anchoAccion)) {
+                if (eliminar != null && lado == -1) {
+                    TextButton(onClick = { lado = 0; eliminarActual?.invoke() }, modifier = Modifier.width(espacio)) {
                         Icon(Icons.Default.Delete, null, tint = RojoGasto)
                         Text("Eliminar", color = RojoGasto)
                     }
                 }
                 if (editar != null && lado == 1) {
-                    TextButton(onClick = { lado = 0; editarActual?.invoke() }, modifier = Modifier.width(anchoAccion)) {
+                    TextButton(onClick = { lado = 0; editarActual?.invoke() }, modifier = Modifier.width(espacio)) {
                         Icon(Icons.Default.Edit, null, tint = VerdeMarca)
                         Text("Editar", color = VerdeMarca)
                     }

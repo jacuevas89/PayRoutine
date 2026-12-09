@@ -4,9 +4,11 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -178,9 +180,21 @@ class CategoriasPantallasTest {
         compose.onNodeWithText("Categorías").performClick()
         esperarTexto("Alimentación")
 
-        compose.onNodeWithText("Alimentación").performScrollTo().performTouchInput { swipeRight() }
-        val editar = compose.onNodeWithText("Editar")
-        val eliminar = compose.onNodeWithText("Eliminar")
+        val tarjeta = compose.onNodeWithText("Alimentación").performScrollTo()
+        val posicionInicial = tarjeta.getUnclippedBoundsInRoot().left
+        tarjeta.performTouchInput {
+            down(centerLeft)
+            moveBy(Offset(32.dp.toPx(), 0f))
+        }
+        assertTrue(tarjeta.getUnclippedBoundsInRoot().left > posicionInicial)
+        tarjeta.performTouchInput { up() }
+        assertEquals(posicionInicial, tarjeta.getUnclippedBoundsInRoot().left)
+
+        tarjeta.performTouchInput { swipeRight() }
+        val editar = compose.onNodeWithContentDescription("Editar").assertIsDisplayed()
+        val eliminar = compose.onNodeWithContentDescription("Eliminar").assertIsDisplayed()
+        compose.onNodeWithText("Editar").assertDoesNotExist()
+        compose.onNodeWithText("Eliminar").assertDoesNotExist()
         assertTrue(eliminar.getUnclippedBoundsInRoot().left < editar.getUnclippedBoundsInRoot().left)
         editar.performClick()
         compose.onNodeWithText("Icono · Automático").performClick()
@@ -203,7 +217,7 @@ class CategoriasPantallasTest {
 
         despensa.performTouchInput { swipeRight() }
         eliminar.performClick()
-        eliminar.performClick()
+        compose.onNodeWithText("Eliminar").performClick()
         compose.waitUntil(10000) { compose.onAllNodesWithText("Eliminar categoría").fetchSemanticsNodes().isEmpty() }
         despensa.assertDoesNotExist()
         assertNull(runBlocking { repositorio.observarMovimientos().first().single().categoriaId })
