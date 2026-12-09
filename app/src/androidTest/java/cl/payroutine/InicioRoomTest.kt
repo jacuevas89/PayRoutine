@@ -9,6 +9,8 @@ import cl.payroutine.datos.local.entidad.Movimiento
 import cl.payroutine.datos.local.entidad.PagoPendiente
 import cl.payroutine.datos.local.entidad.TipoMovimiento
 import cl.payroutine.datos.repositorio.NuevoMovimiento
+import cl.payroutine.datos.repositorio.NuevoPagoUnico
+import cl.payroutine.datos.repositorio.EliminacionPago
 import cl.payroutine.datos.repositorio.RepositorioFinanzas
 import cl.payroutine.viewmodel.DatosInicio
 import cl.payroutine.viewmodel.FechaLocal
@@ -24,6 +26,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -34,6 +37,51 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class InicioRoomTest {
+    @Test
+    fun lasGuiasSonIndependientesYNoRegresanAlEliminarLosRegistros() = runBlocking {
+        val contexto = InstrumentationRegistry.getInstrumentation().targetContext
+        val base = Room.inMemoryDatabaseBuilder(contexto, BaseDatosPayRoutine::class.java).build()
+        try {
+            val repositorio = RepositorioFinanzas(base)
+            val zona = ZoneId.systemDefault()
+            val hoy = LocalDate.now(zona)
+            val fechas = flowOf(FechaLocal(hoy, zona))
+            suspend fun inicio() = repositorio.observarInicio(fechas).first()
+
+            repositorio.registrarUsuario("Perfil de prueba", "Prueba")
+            val nuevo = inicio()
+            assertTrue(nuevo.mostrarBienvenidaPagos)
+            assertTrue(nuevo.mostrarBienvenidaMovimientos)
+
+            val idPago = repositorio.registrarPagoUnico(NuevoPagoUnico("Internet", 12000, hoy.plusMonths(1), null)).toInt()
+            val conPagoFuturo = inicio()
+            assertTrue(conPagoFuturo.pagosPendientes.isEmpty())
+            assertFalse(conPagoFuturo.mostrarBienvenidaPagos)
+            assertTrue(conPagoFuturo.mostrarBienvenidaMovimientos)
+            repositorio.pagarVencimientos(listOf(idPago), hoy, "")
+            assertFalse(inicio().mostrarBienvenidaMovimientos)
+            val movimientoVinculado = requireNotNull(repositorio.observarPagos().first().single().movimientoId)
+            repositorio.deshacerPago(idPago, movimientoVinculado)
+            repositorio.eliminarPago(idPago, EliminacionPago.SinPagos)
+            val sinRegistros = inicio()
+            assertTrue(sinRegistros.movimientos.isEmpty())
+            assertTrue(sinRegistros.pagosPendientes.isEmpty())
+            assertFalse(sinRegistros.mostrarBienvenidaPagos)
+            assertFalse(sinRegistros.mostrarBienvenidaMovimientos)
+
+            repositorio.eliminarTodosLosDatos()
+            repositorio.registrarUsuario("Nuevo perfil", "Nuevo")
+            assertTrue(inicio().mostrarBienvenidaMovimientos)
+            val idIngreso = repositorio.registrarMovimiento(NuevoMovimiento("Ingreso", TipoMovimiento.Ingreso, 12000, hoy, null)).toInt()
+            repositorio.eliminarMovimiento(idIngreso)
+            val soloIngresoAnterior = inicio()
+            assertTrue(soloIngresoAnterior.mostrarBienvenidaPagos)
+            assertFalse(soloIngresoAnterior.mostrarBienvenidaMovimientos)
+        } finally {
+            base.close()
+        }
+    }
+
     @Test
     fun inicioActualizaTotalesMovimientosYPagosDesdeRoom() = runBlocking {
         val contexto = InstrumentationRegistry.getInstrumentation().targetContext

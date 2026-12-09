@@ -8,7 +8,7 @@ data class NuevoMovimiento(
     val tipo: TipoMovimiento,
     val monto: Long,
     val fecha: LocalDate,
-    val categoriaId: Int,
+    val categoriaId: Int?,
     val nota: String = "",
 )
 

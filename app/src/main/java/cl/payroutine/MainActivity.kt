@@ -26,14 +26,12 @@ import cl.payroutine.viewmodel.RecordatoriosViewModel
 
 class MainActivity : ComponentActivity() {
     private lateinit var recordatorios: RecordatoriosViewModel
-    private var reabrirConsejoAlIniciar = true
     private var usuarioDelAviso by mutableStateOf<String?>(null)
     private var avisoDePresupuesto by mutableStateOf(false)
     private var vencimientoDelAviso by mutableStateOf<Int?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        reabrirConsejoAlIniciar = lastNonConfigurationInstance == null
         enableEdgeToEdge()
         val perfil = ViewModelProvider(this)[PerfilViewModel::class.java]
         val finanzas = ViewModelProvider(this)[FinanzasViewModel::class.java]
@@ -51,17 +49,14 @@ class MainActivity : ComponentActivity() {
             val tema by preferenciasTema.tema.collectAsState()
             val patronFondo by preferenciasTema.patronFondo.collectAsState()
             val mostrarConsejos by preferenciasTema.mostrarConsejos.collectAsState()
-            val tarjetaConsejo by preferenciasTema.tarjetaConsejo.collectAsState()
             SelectoresEnEspanol { PayRoutineTheme(tema, patronFondo) {
                 PayRoutineApp(
                     perfil, finanzas, categorias, recordatorios, presupuesto, usuarioDelAviso, avisoDePresupuesto,
                     vencimientoDelAviso = vencimientoDelAviso,
-                    cambiarTema = preferenciasTema::seleccionar,
-                    cambiarPatronFondo = preferenciasTema::seleccionarPatron,
+                    cambiarApariencia = preferenciasTema::seleccionarApariencia,
                     mostrarConsejos = mostrarConsejos,
                     cambiarVisibilidadConsejos = preferenciasTema::mostrarConsejos,
-                    tarjetaConsejo = tarjetaConsejo,
-                    descartarConsejo = preferenciasTema::descartarConsejo,
+                    registrarPresentacionDeConsejo = preferenciasTema::registrarPresentacionDeConsejo,
                 ) {
                     usuarioDelAviso = null
                     avisoDePresupuesto = false
@@ -69,17 +64,6 @@ class MainActivity : ComponentActivity() {
                 }
             } }
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        if (reabrirConsejoAlIniciar) (application as PayRoutineApplication).preferenciasTema.reabrirConsejo()
-        reabrirConsejoAlIniciar = false
-    }
-
-    override fun onStop() {
-        super.onStop()
-        reabrirConsejoAlIniciar = !isChangingConfigurations
     }
 
     override fun onResume() {

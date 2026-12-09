@@ -43,8 +43,7 @@ internal fun PantallaAjustes(
     verRecordatorios: () -> Unit,
     verConsejos: () -> Unit,
     verDatosYPrivacidad: () -> Unit,
-    cambiarTema: (TemaVisual) -> Unit,
-    cambiarPatronFondo: (PatronFondoInicio) -> Unit,
+    cambiarApariencia: (TemaVisual, PatronFondoInicio) -> Unit,
     mostrarConsejos: Boolean,
     cambiarVisibilidadConsejos: (Boolean) -> Unit,
 ) {
@@ -85,6 +84,8 @@ internal fun PantallaAjustes(
     }
 
     if (elegirTema) {
+        var temaElegido by rememberSaveable { mutableStateOf(temaActual) }
+        var patronElegido by rememberSaveable { mutableStateOf(patronActual) }
         AlertDialog(
             onDismissRequest = { elegirTema = false },
             title = { Text("Tema") },
@@ -92,10 +93,7 @@ internal fun PantallaAjustes(
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Column(Modifier.selectableGroup()) {
                         TemaVisual.entries.forEach { tema ->
-                            OpcionDeApariencia(tema.name, tema == temaActual, alElegir = {
-                                elegirTema = false
-                                cambiarTema(tema)
-                            })
+                            OpcionDeApariencia(tema.name, tema == temaElegido, alElegir = { temaElegido = tema })
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Borde)
@@ -104,11 +102,8 @@ internal fun PantallaAjustes(
                         PatronFondoInicio.entries.forEach { patron ->
                             OpcionDeApariencia(
                                 patron.name,
-                                patron == patronActual,
-                                alElegir = {
-                                    elegirTema = false
-                                    cambiarPatronFondo(patron)
-                                },
+                                patron == patronElegido,
+                                alElegir = { patronElegido = patron },
                             ) {
                                 val forma = RoundedCornerShape(8.dp)
                                 Spacer(
@@ -123,7 +118,13 @@ internal fun PantallaAjustes(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { elegirTema = false }) { Text("Cancelar") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    cambiarApariencia(temaElegido, patronElegido)
+                    elegirTema = false
+                }) { Text("Aceptar") }
+            },
+            dismissButton = { TextButton(onClick = { elegirTema = false }) { Text("Cancelar") } },
         )
     }
 }

@@ -85,8 +85,6 @@ internal fun FormularioMovimiento(
     val tipo = if (ingreso) TipoMovimiento.Ingreso else TipoMovimiento.Gasto
     val categorias = estadoCategorias.categorias.map { it.categoria }.filter { it.tipo == tipo }
     val idSeleccionado = if (ingreso) categoriaIngreso else categoriaGasto
-    val seleccionada = categorias.firstOrNull { it.id == idSeleccionado }
-        ?: categorias.firstOrNull().takeIf { movimientoInicial == null }
     val color = if (ingreso) VerdeIngreso else RojoGasto
 
     fun cerrarTeclado() {
@@ -156,31 +154,28 @@ internal fun FormularioMovimiento(
                 if (intentoGuardar && fecha > hoy) Etiqueta("La fecha no puede ser futura", RojoGasto)
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Etiqueta("Categoría")
+                Etiqueta(if (soloFechaYNota) "Categoría" else "Categoría (opcional)")
                 when {
                     estadoCategorias.cargando -> Etiqueta("Cargando categorías…")
                     estadoCategorias.errorCarga -> {
                         Etiqueta("No se pudieron cargar las categorías.")
                         BotonPrincipal("Reintentar", alPulsar = reintentarCategorias)
                     }
-                    categorias.isEmpty() -> Etiqueta("No hay categorías disponibles.")
-                    soloFechaYNota -> Etiqueta(seleccionada?.nombre.orEmpty(), Texto)
+                    soloFechaYNota -> Etiqueta(categorias.firstOrNull { it.id == idSeleccionado }?.nombre ?: "Sin categoría", Texto)
+                    categorias.isEmpty() -> Etiqueta("Sin categoría")
                     else -> FlowRow(
                         modifier = Modifier.selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         categorias.forEach { categoria ->
-                            Pildora(categoria.nombre, activa = categoria.id == seleccionada?.id) {
-                                if (!bloqueado) {
-                                    if (ingreso) categoriaIngreso = categoria.id else categoriaGasto = categoria.id
-                                }
+                            val activa = categoria.id == idSeleccionado
+                            Pildora(categoria.nombre, activa = activa, habilitada = !bloqueado) {
+                                val nueva = categoria.id.takeUnless { activa }
+                                if (ingreso) categoriaIngreso = nueva else categoriaGasto = nueva
                             }
                         }
                     }
-                }
-                if (!estadoCategorias.cargando && !estadoCategorias.errorCarga && categorias.isNotEmpty() && seleccionada == null) {
-                    Etiqueta("Selecciona una categoría.", RojoGasto)
                 }
             }
             OutlinedTextField(
@@ -200,14 +195,13 @@ internal fun FormularioMovimiento(
                 else -> "Guardar gasto"
             },
             modifier = Modifier.padding(16.dp),
-            habilitado = !bloqueado && !estadoCategorias.cargando && !estadoCategorias.errorCarga && seleccionada != null,
+            habilitado = !bloqueado,
         ) {
             intentoGuardar = true
             val valor = montoValidado.valor
-            val categoria = seleccionada
-            if (nombre.isNotBlank() && valor != null && fecha <= LocalDate.now() && categoria != null) {
+            if (nombre.isNotBlank() && valor != null && fecha <= LocalDate.now()) {
                 cerrarTeclado()
-                guardar(NuevoMovimiento(nombre, tipo, valor, fecha, categoria.id, nota))
+                guardar(NuevoMovimiento(nombre, tipo, valor, fecha, idSeleccionado, nota))
             }
         }
     }

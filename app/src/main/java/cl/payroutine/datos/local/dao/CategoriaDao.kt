@@ -15,23 +15,27 @@ import kotlinx.coroutines.flow.Flow
 data class CategoriaConUso(
     @Embedded val categoria: Categoria,
     val cantidadMovimientos: Int,
+    val cantidadMovimientosDelMes: Int = 0,
+    val cantidadObligaciones: Int = 0,
+    val cantidadLimites: Int = 0,
 )
 
 @Dao
 interface CategoriaDao {
-    @Query("DELETE FROM Categoria WHERE es_predefinida = 0")
-    suspend fun eliminarPersonalizadas()
-
     @Query("SELECT * FROM Categoria ORDER BY nombre, id")
     fun observarTodos(): Flow<List<Categoria>>
 
     @Query("""
-        SELECT Categoria.*, COUNT(Movimiento.id) AS cantidadMovimientos
+        SELECT Categoria.*, COUNT(Movimiento.id) AS cantidadMovimientos,
+            COUNT(CASE WHEN Movimiento.fecha >= :desde AND Movimiento.fecha < :hasta THEN 1 END)
+                AS cantidadMovimientosDelMes,
+            (SELECT COUNT(*) FROM ObligacionPago WHERE categoria_id = Categoria.id) AS cantidadObligaciones,
+            (SELECT COUNT(*) FROM Presupuesto WHERE categoria_id = Categoria.id) AS cantidadLimites
         FROM Categoria LEFT JOIN Movimiento ON Movimiento.categoria_id = Categoria.id
         GROUP BY Categoria.id
         ORDER BY Categoria.nombre, Categoria.id
     """)
-    fun observarConUso(): Flow<List<CategoriaConUso>>
+    fun observarConUso(desde: Long, hasta: Long): Flow<List<CategoriaConUso>>
 
     @Query("SELECT * FROM Categoria")
     suspend fun obtenerTodos(): List<Categoria>
@@ -42,17 +46,34 @@ interface CategoriaDao {
     @Insert
     suspend fun insertarTodas(entidades: List<Categoria>)
 
+    @Query("SELECT EXISTS(SELECT 1 FROM CatalogoCategorias WHERE id = 1)")
+    suspend fun catalogoInicializado(): Boolean
+
+    @Query("INSERT OR IGNORE INTO CatalogoCategorias (id) VALUES (1)")
+    suspend fun marcarCatalogoInicializado()
+
     @Transaction
     suspend fun prepararIniciales() {
-        val existentes = obtenerTodos().filter { it.esPredefinida }.map {
-            it.tipo to normalizarNombreCategoria(it.nombre)
-        }.toSet()
-        val iniciales = categoriasPredefinidas.flatMap { (tipo, nombres) ->
-            nombres.map { Categoria(nombre = it, tipo = tipo, esPredefinida = true) }
+        if (catalogoInicializado()) return
+        val existentes = obtenerTodos().filter { it.esPredefinida }.map(Categoria::claveCatalogo).toSet()
+        insertarTodas(catalogoOriginal().filter { it.claveCatalogo() !in existentes })
+        marcarCatalogoInicializado()
+    }
+
+    @Transaction
+    suspend fun restaurarIniciales() {
+        val pendientes = catalogoOriginal().associateBy(Categoria::claveCatalogo).toMutableMap()
+        for (categoria in obtenerTodos()) {
+            val original = if (categoria.esPredefinida) pendientes.remove(categoria.claveCatalogo()) else null
+            if (original == null) {
+                eliminar(categoria)
+            } else {
+                val recuperada = original.copy(id = categoria.id)
+                if (categoria != recuperada) actualizar(recuperada)
+            }
         }
-        insertarTodas(iniciales.filter {
-            (it.tipo to normalizarNombreCategoria(it.nombre)) !in existentes
-        })
+        insertarTodas(pendientes.values.toList())
+        marcarCatalogoInicializado()
     }
 
     @Insert
@@ -63,4 +84,10 @@ interface CategoriaDao {
 
     @Delete
     suspend fun eliminar(entidad: Categoria): Int
+}
+
+private fun Categoria.claveCatalogo() = tipo to normalizarNombreCategoria(nombre)
+
+private fun catalogoOriginal() = categoriasPredefinidas.flatMap { (tipo, nombres) ->
+    nombres.map { Categoria(nombre = it, tipo = tipo, esPredefinida = true) }
 }
