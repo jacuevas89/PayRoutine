@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -57,8 +58,11 @@ import java.time.temporal.ChronoUnit
 private enum class PestanaPagos(val etiqueta: String, val titulo: String) {
     Pendientes("Pendientes", "Pagos pendientes"),
     Pagados("Pagados", "Historial de pagos"),
-    Todos("Todos", "Todos los pagos"),
+    Todos("Otros", "Todos los pagos"),
 }
+
+private fun ObligacionEnPagos.tieneAccionesDeslizables(): Boolean =
+    esDeuda || !principal.pago.pagado || principal.pago.movimientoId != null
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -76,6 +80,7 @@ internal fun PantallaPagos(
     deshacer: (Int, Int) -> Unit = { _, _ -> },
     eliminar: (Int, EliminacionPago) -> Unit = { _, _ -> },
     limpiarOperacion: () -> Unit = {},
+    registrarGuia: (() -> Boolean)? = null,
 ) {
     val mesActual = YearMonth.from(fecha.hoy)
     var pestana by rememberSaveable { mutableStateOf(PestanaPagos.Pendientes) }
@@ -88,6 +93,10 @@ internal fun PantallaPagos(
     var porEliminar by rememberSaveable { mutableStateOf<Int?>(null) }
     var movimientoPorDeshacer by rememberSaveable { mutableStateOf<Int?>(null) }
     val datos = remember(estado, periodo, fecha) { estado.enPeriodo(periodo, fecha) }
+    val indiceGuia = if (pestana == PestanaPagos.Todos && registrarGuia != null && !estado.cargando && !estado.errorCarga) {
+        datos.obligaciones.indexOfFirst { it.tieneAccionesDeslizables() }
+    } else -1
+    val guia = recordarGuiaTarjetaDeslizable(datos.obligaciones.getOrNull(indiceGuia)?.principal?.pago?.id, registrarGuia)
     val seleccion = datos.pendientes.filter { it.pago.id in elegidos }
     fun cancelarSeleccion() {
         seleccionando = false
@@ -157,7 +166,14 @@ internal fun PantallaPagos(
             }
         }
         key(pestana, periodo) {
+            val lista = rememberLazyListState()
+            LaunchedEffect(indiceGuia, guia?.id) {
+                if (guia != null && lista.layoutInfo.visibleItemsInfo.none { it.key == guia.id }) {
+                    lista.scrollToItem(indiceGuia)
+                }
+            }
             LazyColumn(
+                state = lista,
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 72.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -221,7 +237,7 @@ internal fun PantallaPagos(
                                     limpiarOperacion()
                                     movimientoPorDeshacer = gasto
                                 }
-                                obligacion.esDeuda || !pago.pagado -> AccionDeslizable(TipoAccionDeslizable.Eliminar) {
+                                obligacion.tieneAccionesDeslizables() -> AccionDeslizable(TipoAccionDeslizable.Eliminar) {
                                     limpiarOperacion()
                                     porEliminar = pago.id
                                 }
@@ -229,10 +245,10 @@ internal fun PantallaPagos(
                             }
                             val edicion = when {
                                 gasto != null -> AccionDeslizable(TipoAccionDeslizable.Editar) { editarGasto(gasto) }
-                                obligacion.esDeuda || !pago.pagado -> AccionDeslizable(TipoAccionDeslizable.Editar) { editarPago(pago.id) }
+                                obligacion.tieneAccionesDeslizables() -> AccionDeslizable(TipoAccionDeslizable.Editar) { editarPago(pago.id) }
                                 else -> null
                             }
-                            TarjetaConAccionesDeslizables(listOfNotNull(primeraAccion, edicion)) {
+                            TarjetaConAccionesDeslizables(listOfNotNull(primeraAccion, edicion), guia?.takeIf { it.id == pago.id }) {
                                 TarjetaObligacion(obligacion, periodo, fecha) {
                                     if (gasto != null) verGasto(gasto) else verPago(pago.id)
                                 }

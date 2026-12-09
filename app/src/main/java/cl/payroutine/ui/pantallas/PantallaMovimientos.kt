@@ -48,6 +48,7 @@ internal fun PantallaMovimientos(
     cambiarFiltros: (EstadoFiltrosMovimientos) -> Unit,
     editarMovimiento: ((Int) -> Unit)? = null,
     eliminarMovimiento: ((Int) -> Unit)? = null,
+    guia: GuiaTarjetaDeslizable? = null,
     verMovimiento: (Int) -> Unit,
 ) {
     var mostrarCalendario by rememberSaveable { mutableStateOf(false) }
@@ -88,6 +89,21 @@ internal fun PantallaMovimientos(
     }
     LaunchedEffect(ultimaPagina, datos != null) { if (datos != null && pagina != paginaVisible) pagina = paginaVisible }
     LaunchedEffect(filtro, paginaVisible) { lista.scrollToItem(0) }
+    val movimientoGuia = guia?.let { objetivo -> datos?.movimientos?.firstOrNull { it.movimiento.id == objetivo.id } }
+    LaunchedEffect(movimientoGuia, filtros, filas, paginaVisible) {
+        val destino = movimientoGuia ?: return@LaunchedEffect
+        val mes = YearMonth.from(destino.movimiento.fecha.toInstant().atZone(requireNotNull(datos).fecha.zona))
+        val indice = filas.indexOfFirst { it.movimiento.id == destino.movimiento.id }
+        if (indice < 0) {
+            val periodo = if (mes == mesActual) PeriodoMovimientos.Actual else PeriodoMovimientos.Mes(mes)
+            cambiarFiltros(EstadoFiltrosMovimientos(periodo = periodo))
+        } else if (paginaVisible != indice / MOVIMIENTOS_POR_PAGINA) {
+            pagina = indice / MOVIMIENTOS_POR_PAGINA
+        } else if (lista.layoutInfo.visibleItemsInfo.none { it.key == destino.movimiento.id }) {
+            val encabezados = if (primerMes != ultimoMes) grupos.keys.indexOf(mes) + 1 else 0
+            lista.scrollToItem(1 + indice % MOVIMIENTOS_POR_PAGINA + encabezados)
+        }
+    }
 
     fun seleccionarTipo(nuevoTipo: TipoMovimiento?) {
         val id = categoriaId.takeIf { nuevoTipo == null || categoria?.tipo == nuevoTipo }
@@ -145,7 +161,10 @@ internal fun PantallaMovimientos(
                         item(key = mes.toString()) { Destacado(mesEnPantalla(mes.atDay(1))) }
                     }
                     items(movimientos, key = { it.movimiento.id }) { fila ->
-                        TarjetaMovimiento(fila, datos.fecha.zona, editarMovimiento, eliminarMovimiento) {
+                        TarjetaMovimiento(
+                            fila, datos.fecha.zona, editarMovimiento, eliminarMovimiento,
+                            guia = guia?.takeIf { it.id == fila.movimiento.id },
+                        ) {
                             verMovimiento(fila.movimiento.id)
                         }
                     }
@@ -281,6 +300,7 @@ internal fun TarjetaMovimiento(
     zona: ZoneId,
     editar: ((Int) -> Unit)? = null,
     eliminar: ((Int) -> Unit)? = null,
+    guia: GuiaTarjetaDeslizable? = null,
     alPulsar: () -> Unit,
 ) {
     val ingreso = fila.esIngreso()
@@ -292,7 +312,7 @@ internal fun TarjetaMovimiento(
         eliminar?.takeUnless { fila.pagoEliminado }?.let { AccionDeslizable(tipoEliminacion) { it(id) } },
         editar?.let { AccionDeslizable(TipoAccionDeslizable.Editar) { it(id) } },
     )
-    TarjetaConAccionesDeslizables(acciones) {
+    TarjetaConAccionesDeslizables(acciones, guia) {
         FilaTarjeta(fila.titulo(), "${fila.categoria} · ${fila.fechaEnPantalla(zona)}", fila.montoConSigno(),
             if (ingreso) "down" else "up", color, fondo, color, alPulsar)
     }

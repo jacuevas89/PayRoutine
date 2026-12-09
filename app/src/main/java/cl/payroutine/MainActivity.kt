@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
                     mostrarConsejos = mostrarConsejos,
                     cambiarVisibilidadConsejos = preferenciasTema::mostrarConsejos,
                     registrarPresentacionDeConsejo = preferenciasTema::registrarPresentacionDeConsejo,
+                    preferenciasGuia = preferenciasTema,
                 ) {
                     usuarioDelAviso = null
                     avisoDePresupuesto = false

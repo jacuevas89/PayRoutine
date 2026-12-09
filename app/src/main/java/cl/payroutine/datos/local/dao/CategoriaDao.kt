@@ -18,6 +18,9 @@ data class CategoriaConUso(
     val cantidadMovimientosDelMes: Int = 0,
     val cantidadObligaciones: Int = 0,
     val cantidadLimites: Int = 0,
+    val ultimoMovimientoId: Int? = null,
+    val cantidadPagosActivos: Int = 0,
+    val ultimoPagoId: Int? = null,
 )
 
 @Dao
@@ -30,7 +33,10 @@ interface CategoriaDao {
             COUNT(CASE WHEN Movimiento.fecha >= :desde AND Movimiento.fecha < :hasta THEN 1 END)
                 AS cantidadMovimientosDelMes,
             (SELECT COUNT(*) FROM ObligacionPago WHERE categoria_id = Categoria.id) AS cantidadObligaciones,
-            (SELECT COUNT(*) FROM Presupuesto WHERE categoria_id = Categoria.id) AS cantidadLimites
+            (SELECT COUNT(*) FROM Presupuesto WHERE categoria_id = Categoria.id) AS cantidadLimites,
+            MAX(Movimiento.id) AS ultimoMovimientoId,
+            (SELECT COUNT(*) FROM ObligacionPago WHERE categoria_id = Categoria.id AND eliminada = 0) AS cantidadPagosActivos,
+            (SELECT MAX(id) FROM ObligacionPago WHERE categoria_id = Categoria.id AND eliminada = 0) AS ultimoPagoId
         FROM Categoria LEFT JOIN Movimiento ON Movimiento.categoria_id = Categoria.id
         GROUP BY Categoria.id
         ORDER BY Categoria.nombre, Categoria.id

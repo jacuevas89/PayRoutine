@@ -93,6 +93,7 @@ internal fun PantallaInicio(
     verConsejos: () -> Unit = {},
     editarMovimiento: ((Int) -> Unit)? = null,
     eliminarMovimiento: ((Int) -> Unit)? = null,
+    guia: GuiaTarjetaDeslizable? = null,
 ) {
     val fondo = Fondo
     val degradadoCabecera = Brush.verticalGradient(
@@ -186,7 +187,10 @@ internal fun PantallaInicio(
                 datos.recientes.isEmpty() -> Etiqueta("Todavía no tienes movimientos registrados.")
                 else -> datos.recientes.forEach { fila ->
                     key(fila.movimiento.id) {
-                        TarjetaMovimiento(fila, datos.fecha.zona, editarMovimiento, eliminarMovimiento) {
+                        TarjetaMovimiento(
+                            fila, datos.fecha.zona, editarMovimiento, eliminarMovimiento,
+                            guia = guia?.takeIf { it.id == fila.movimiento.id },
+                        ) {
                             verMovimiento(fila.movimiento.id)
                         }
                     }
