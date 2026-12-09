@@ -34,4 +34,10 @@ interface UsuarioDao {
 
     @Query("UPDATE Usuario SET nombre_completo = :nombreCompleto, apodo = :apodo WHERE id = :id")
     suspend fun actualizarDatos(id: String, nombreCompleto: String, apodo: String): Int
+
+    @Query("UPDATE Usuario SET ha_registrado_pagos = 1 WHERE ha_registrado_pagos = 0")
+    suspend fun marcarRegistroDePago()
+
+    @Query("UPDATE Usuario SET ha_registrado_movimientos = 1 WHERE ha_registrado_movimientos = 0")
+    suspend fun marcarRegistroDeMovimiento()
 }

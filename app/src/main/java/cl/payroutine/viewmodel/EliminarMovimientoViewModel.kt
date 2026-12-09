@@ -25,6 +25,8 @@ internal class EliminarMovimientoViewModel(aplicacion: Application) : AndroidVie
             try {
                 if (pagoId == null) repositorio.eliminarMovimiento(id) else repositorio.deshacerPago(pagoId, id)
                 estadoInterno.value = EstadoEliminacionMovimiento.Eliminado
+            } catch (error: IllegalArgumentException) {
+                estadoInterno.value = EstadoEliminacionMovimiento.Error
             } catch (error: SQLiteException) {
                 Log.e("EliminarMovimiento", "Error al eliminar el movimiento", error)
                 estadoInterno.value = EstadoEliminacionMovimiento.Error
