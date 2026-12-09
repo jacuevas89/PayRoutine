@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -16,15 +18,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cl.payroutine.datos.local.dao.MovimientoConCategoria
+import cl.payroutine.datos.local.entidad.Categoria
 import cl.payroutine.datos.local.entidad.TipoMovimiento
+import cl.payroutine.datos.repositorio.aniosCronograma
 import cl.payroutine.ui.theme.*
 import cl.payroutine.viewmodel.DatosInicio
 import cl.payroutine.viewmodel.EstadoCategorias
+import cl.payroutine.viewmodel.EstadoFiltrosMovimientos
 import cl.payroutine.viewmodel.FiltroMovimientos
+import cl.payroutine.viewmodel.PeriodoMovimientos
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -36,29 +44,37 @@ import java.time.ZoneOffset
 internal fun PantallaMovimientos(
     datos: DatosInicio?,
     estadoCategorias: EstadoCategorias,
+    filtros: EstadoFiltrosMovimientos,
+    cambiarFiltros: (EstadoFiltrosMovimientos) -> Unit,
     editarMovimiento: ((Int) -> Unit)? = null,
     eliminarMovimiento: ((Int) -> Unit)? = null,
     verMovimiento: (Int) -> Unit,
 ) {
-    var tipo by rememberSaveable { mutableStateOf<TipoMovimiento?>(null) }
-    var categoriaId by rememberSaveable { mutableStateOf<Int?>(null) }
-    var desdeMillis by rememberSaveable { mutableStateOf<Long?>(null) }
-    var hastaMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var mostrarCalendario by rememberSaveable { mutableStateOf(false) }
     var mostrarMes by rememberSaveable { mutableStateOf(false) }
-    var mostrarCategorias by remember { mutableStateOf(false) }
+    val tipo = filtros.tipo
+    val categoriaId = filtros.categoriaId
+    val mesActual = YearMonth.from(datos?.fecha?.hoy ?: LocalDate.now())
+    val rango = filtros.periodo.rango(mesActual)
+    val rangoVisible = rangoEnPantalla(rango.desde, rango.hasta)
+    val primerMes = YearMonth.from(rango.desde)
+    val ultimoMes = YearMonth.from(rango.hasta)
+    val rangoPersonalizado = filtros.periodo is PeriodoMovimientos.Rango
     val categorias = remember(estadoCategorias.categorias, tipo) {
         estadoCategorias.categorias.map { it.categoria }.filter { tipo == null || it.tipo == tipo }
     }
     val categoria = categorias.find { it.id == categoriaId }
     val categoriaAplicada = if (estadoCategorias.cargando || estadoCategorias.errorCarga) categoriaId else categoria?.id
-    val filtro = FiltroMovimientos(tipo, categoriaAplicada, desdeMillis?.let(::diaDelCalendario), hastaMillis?.let(::diaDelCalendario))
+    val filtro = FiltroMovimientos(tipo, categoriaAplicada, rango.desde, rango.hasta)
     val filas = remember(datos?.movimientos, datos?.fecha?.zona, filtro) {
         datos?.let { filtro.aplicar(it.movimientos, it.fecha.zona) }
             .orEmpty().sortedWith(compareByDescending<MovimientoConCategoria> { it.movimiento.fecha.time }
                 .thenByDescending { it.movimiento.id })
     }
-    var pagina by rememberSaveable(tipo, categoriaAplicada, desdeMillis, hastaMillis) { mutableStateOf(0) }
+    val estadoPagina = key(tipo?.name, categoriaAplicada, rango.desde, rango.hasta) {
+        rememberSaveable { mutableIntStateOf(0) }
+    }
+    var pagina by estadoPagina
     val ultimaPagina = ((filas.size - 1).coerceAtLeast(0)) / MOVIMIENTOS_POR_PAGINA
     val paginaVisible = pagina.coerceAtMost(ultimaPagina)
     val grupos = remember(filas, paginaVisible, datos?.fecha?.zona) {
@@ -68,14 +84,19 @@ internal fun PantallaMovimientos(
     }
     val lista = rememberLazyListState()
     LaunchedEffect(categoriaId, categoriaAplicada) {
-        if (categoriaId != categoriaAplicada) categoriaId = categoriaAplicada
+        if (categoriaId != categoriaAplicada) cambiarFiltros(filtros.copy(categoriaId = categoriaAplicada))
     }
     LaunchedEffect(ultimaPagina, datos != null) { if (datos != null && pagina != paginaVisible) pagina = paginaVisible }
     LaunchedEffect(filtro, paginaVisible) { lista.scrollToItem(0) }
 
     fun seleccionarTipo(nuevoTipo: TipoMovimiento?) {
-        if (nuevoTipo != null && categoria?.tipo != nuevoTipo) categoriaId = null
-        tipo = nuevoTipo
+        val id = categoriaId.takeIf { nuevoTipo == null || categoria?.tipo == nuevoTipo }
+        cambiarFiltros(filtros.copy(tipo = nuevoTipo, categoriaId = id))
+    }
+
+    fun elegirMes(mes: YearMonth) {
+        val periodo = if (mes == mesActual) PeriodoMovimientos.Actual else PeriodoMovimientos.Mes(mes)
+        cambiarFiltros(filtros.copy(periodo = periodo))
     }
 
     Column {
@@ -88,62 +109,30 @@ internal fun PantallaMovimientos(
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectorMes(
+                        mes = if (rangoPersonalizado) rangoVisible else mesEnPantalla(rango.desde),
+                        anterior = { elegirMes(primerMes.minusMonths(1)) },
+                        siguiente = { elegirMes(ultimoMes.plusMonths(1)) },
+                        elegir = { mostrarMes = true },
+                    )
                     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Pildora("Todos", activa = tipo == null) { seleccionarTipo(null) }
                         Pildora("Ingresos", activa = tipo == TipoMovimiento.Ingreso) { seleccionarTipo(TipoMovimiento.Ingreso) }
                         Pildora("Gastos", activa = tipo == TipoMovimiento.Gasto) { seleccionarTipo(TipoMovimiento.Gasto) }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.weight(0.4f)) {
-                            Pildora(
-                                texto = categoria?.nombre ?: "Categoría",
-                                activa = categoriaId != null,
-                                modifier = Modifier.fillMaxWidth(),
-                                unaLinea = true,
-                                rol = Role.Button,
-                                habilitada = categorias.isNotEmpty() || categoriaId != null,
-                            ) { mostrarCategorias = true }
-                            DropdownMenu(
-                                expanded = mostrarCategorias,
-                                onDismissRequest = { mostrarCategorias = false },
-                                modifier = Modifier.heightIn(max = 320.dp),
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Todas las categorías") },
-                                    onClick = { categoriaId = null; mostrarCategorias = false },
-                                )
-                                categorias.forEach { opcion ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(if (tipo == null) "${opcion.nombre} · ${opcion.tipo.name}" else opcion.nombre)
-                                        },
-                                        onClick = {
-                                            categoriaId = opcion.id
-                                            mostrarCategorias = false
-                                        },
-                                    )
-                                }
-                            }
+                        FiltroCategoriaMovimientos(categorias, categoria, categoriaId != null, Modifier.weight(0.4f)) { id ->
+                            cambiarFiltros(filtros.copy(categoriaId = id))
                         }
-                        val desde = filtro.desde
-                        val hasta = filtro.hasta
-                        val rangoSeleccionado = desde != null && hasta != null
                         Pildora(
-                            texto = if (desde != null && hasta != null) rangoEnPantalla(desde, hasta) else "Rango de fechas",
-                            activa = rangoSeleccionado,
-                            modifier = Modifier.weight(0.6f),
-                            unaLinea = true,
+                            texto = rangoVisible,
+                            activa = rangoPersonalizado,
+                            modifier = Modifier.weight(0.6f).semantics { contentDescription = "Rango de fechas" },
                             rol = Role.Button,
                         ) { mostrarCalendario = true }
                     }
-                    TextButton(onClick = { mostrarMes = true }) { Text("Elegir mes y año") }
-                    if (tipo != null || categoriaId != null || desdeMillis != null) {
-                        TextButton(onClick = {
-                            tipo = null
-                            categoriaId = null
-                            desdeMillis = null
-                            hastaMillis = null
-                        }) { Text("Limpiar filtros") }
+                    if (filtros != EstadoFiltrosMovimientos()) {
+                        TextButton(onClick = { cambiarFiltros(EstadoFiltrosMovimientos()) }) { Text("Limpiar filtros") }
                     }
                 }
             }
@@ -152,7 +141,9 @@ internal fun PantallaMovimientos(
                 datos.movimientos.isEmpty() -> item { Etiqueta("Todavía no tienes movimientos registrados.") }
                 filas.isEmpty() -> item { Etiqueta("No hay movimientos que coincidan con los filtros.") }
                 else -> grupos.forEach { (mes, movimientos) ->
-                    item(key = mes.toString()) { Destacado(mesEnPantalla(mes.atDay(1))) }
+                    if (primerMes != ultimoMes) {
+                        item(key = mes.toString()) { Destacado(mesEnPantalla(mes.atDay(1))) }
+                    }
                     items(movimientos, key = { it.movimiento.id }) { fila ->
                         TarjetaMovimiento(fila, datos.fecha.zona, editarMovimiento, eliminarMovimiento) {
                             verMovimiento(fila.movimiento.id)
@@ -172,17 +163,21 @@ internal fun PantallaMovimientos(
     }
 
     if (mostrarMes) {
-        val mes = YearMonth.from(filtro.desde ?: datos?.fecha?.hoy ?: LocalDate.now())
-        SelectorPeriodo(mes, cerrar = { mostrarMes = false }) {
-            desdeMillis = it.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
-            hastaMillis = it.atEndOfMonth().atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+        SelectorPeriodo(primerMes, cerrar = { mostrarMes = false }) {
+            elegirMes(it)
             mostrarMes = false
         }
     }
     if (mostrarCalendario) {
-        SelectorRangoMovimientos(desdeMillis, hastaMillis, cerrar = { mostrarCalendario = false }) { desde, hasta ->
-            desdeMillis = desde
-            hastaMillis = hasta
+        SelectorRangoMovimientos(
+            rango = rango,
+            cerrar = { mostrarCalendario = false },
+            volverAlMesActual = if (filtros.periodo == PeriodoMovimientos.Actual) null else ({
+                elegirMes(mesActual)
+                mostrarCalendario = false
+            }),
+        ) {
+            cambiarFiltros(filtros.copy(periodo = it))
             mostrarCalendario = false
         }
     }
@@ -190,15 +185,64 @@ internal fun PantallaMovimientos(
 
 private const val MOVIMIENTOS_POR_PAGINA = 20
 
+@Composable
+private fun FiltroCategoriaMovimientos(
+    categorias: List<Categoria>,
+    categoria: Categoria?,
+    activa: Boolean,
+    modifier: Modifier,
+    elegir: (Int?) -> Unit,
+) {
+    var abierto by remember { mutableStateOf(false) }
+    val grupos = remember(categorias) { categorias.groupBy { it.tipo }.toSortedMap() }
+    Box(modifier) {
+        Pildora(
+            texto = categoria?.nombre ?: "Categoría",
+            activa = activa,
+            modifier = Modifier.fillMaxWidth(),
+            unaLinea = true,
+            rol = Role.Button,
+            habilitada = categorias.isNotEmpty() || activa,
+        ) { abierto = true }
+        DropdownMenu(
+            expanded = abierto,
+            onDismissRequest = { abierto = false },
+            modifier = Modifier.heightIn(max = 320.dp),
+        ) {
+            fun seleccionar(id: Int?) {
+                abierto = false
+                elegir(id)
+            }
+
+            DropdownMenuItem(text = { Text("Todas las categorías") }, onClick = { seleccionar(null) })
+            for ((tipo, opciones) in grupos) {
+                if (grupos.size > 1) {
+                    Etiqueta(
+                        if (tipo == TipoMovimiento.Gasto) "Categorías de gasto" else "Categorías de ingreso",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    )
+                }
+                opciones.forEach { opcion ->
+                    DropdownMenuItem(text = { Text(opcion.nombre) }, onClick = { seleccionar(opcion.id) })
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SelectorRangoMovimientos(
-    inicio: Long?,
-    fin: Long?,
+    rango: PeriodoMovimientos.Rango,
     cerrar: () -> Unit,
-    aplicar: (Long?, Long?) -> Unit,
+    volverAlMesActual: (() -> Unit)?,
+    aplicar: (PeriodoMovimientos.Rango) -> Unit,
 ) {
-    val calendario = rememberDateRangePickerState(initialSelectedStartDateMillis = inicio, initialSelectedEndDateMillis = fin)
+    val calendario = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = rango.desde.milisegundosDelCalendario(),
+        initialSelectedEndDateMillis = rango.hasta.milisegundosDelCalendario(),
+        yearRange = minOf(rango.desde.year, aniosCronograma.first)..maxOf(rango.hasta.year, aniosCronograma.last),
+    )
     Dialog(onDismissRequest = cerrar, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
@@ -210,10 +254,14 @@ private fun SelectorRangoMovimientos(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    if (inicio != null) TextButton(onClick = { aplicar(null, null) }) { Text("Quitar rango") }
+                    if (volverAlMesActual != null) TextButton(onClick = volverAlMesActual) { Text("Mes actual") }
                     TextButton(
                         enabled = calendario.selectedStartDateMillis != null && calendario.selectedEndDateMillis != null,
-                        onClick = { aplicar(calendario.selectedStartDateMillis, calendario.selectedEndDateMillis) },
+                        onClick = {
+                            val desde = calendario.selectedStartDateMillis ?: return@TextButton
+                            val hasta = calendario.selectedEndDateMillis ?: return@TextButton
+                            aplicar(PeriodoMovimientos.Rango(diaDelCalendario(desde), diaDelCalendario(hasta)))
+                        },
                     ) { Text("Aplicar rango") }
                 }
             }
@@ -223,6 +271,9 @@ private fun SelectorRangoMovimientos(
 
 private fun diaDelCalendario(utcMillis: Long): LocalDate =
     Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate()
+
+private fun LocalDate.milisegundosDelCalendario(): Long =
+    atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
 @Composable
 internal fun TarjetaMovimiento(

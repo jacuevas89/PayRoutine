@@ -55,6 +55,7 @@ import cl.payroutine.viewmodel.EstadoCategorias
 import cl.payroutine.viewmodel.EstadoBorrado
 import cl.payroutine.viewmodel.EstadoEdicionPerfil
 import cl.payroutine.viewmodel.EstadoEliminacionMovimiento
+import cl.payroutine.viewmodel.EstadoFiltrosMovimientos
 import cl.payroutine.viewmodel.EstadoPagos
 import cl.payroutine.viewmodel.EstadoPerfil
 import cl.payroutine.viewmodel.FechaLocal
@@ -292,6 +293,8 @@ private fun NavegacionPrincipal(
     val presupuestos = presupuesto?.presupuestos?.collectAsState()?.value
     val presupuestosActuales by rememberUpdatedState(presupuestos)
     var periodoPresupuesto by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
+    var filtrosMovimientos by rememberSaveable(usuario.id) { mutableStateOf(EstadoFiltrosMovimientos()) }
+    val filtrosMovimientosActuales by rememberUpdatedState(filtrosMovimientos)
     val rutaActual = entradaActual?.destination?.route ?: Seccion.Inicio.ruta
     val seccionActual = if (rutaActual == HISTORIAL_PAGOS) Seccion.Pagos
         else Seccion.entries.firstOrNull { it.ruta == rutaActual }
@@ -398,7 +401,10 @@ private fun NavegacionPrincipal(
                     )
                 }
                 composable(Seccion.Movimientos.ruta) { origen ->
-                    PantallaMovimientos(datosActuales, categoriasActuales,
+                    PantallaMovimientos(
+                        datosActuales, categoriasActuales,
+                        filtros = filtrosMovimientosActuales,
+                        cambiarFiltros = { if (navegador.currentBackStackEntry === origen) filtrosMovimientos = it },
                         editarMovimiento = { abrir(origen, "$EDITAR_MOVIMIENTO/$it") },
                         eliminarMovimiento = { abrir(origen, "$DETALLE_MOVIMIENTO/$it?eliminar=true") },
                     ) { abrir(origen, "$DETALLE_MOVIMIENTO/$it") }
@@ -622,6 +628,12 @@ private fun NavegacionPrincipal(
                 composable(CATEGORIAS) { origen ->
                     PantallaCategorias(
                         categoriasActuales, reintentarCategorias, aplicarCambioCategoria, limpiarOperacionCategoria,
+                        verMovimientos = { id ->
+                            if (navegador.currentBackStackEntry === origen) {
+                                filtrosMovimientos = EstadoFiltrosMovimientos(categoriaId = id)
+                                irA(origen, Seccion.Movimientos)
+                            }
+                        },
                     ) { volver(origen) }
                 }
                 composable(CONSEJOS_AHORRO) { origen -> PantallaConsejosAhorro(consejosActuales) { volver(origen) } }

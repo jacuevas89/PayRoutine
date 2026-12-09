@@ -1,6 +1,8 @@
 package cl.payroutine
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -17,6 +19,7 @@ import cl.payroutine.datos.local.entidad.Usuario
 import cl.payroutine.ui.navegacion.NavegacionPayRoutine
 import cl.payroutine.ui.pantallas.fechaEnPantalla
 import cl.payroutine.ui.pantallas.montoEnPantalla
+import cl.payroutine.ui.pantallas.rangoEnPantalla
 import cl.payroutine.ui.theme.PayRoutineTheme
 import cl.payroutine.viewmodel.EstadoPerfil
 import cl.payroutine.viewmodel.EstadoEdicionPerfil
@@ -25,6 +28,7 @@ import cl.payroutine.viewmodel.EstadoPagos
 import cl.payroutine.viewmodel.FechaLocal
 import cl.payroutine.viewmodel.calcularInicio
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.Date
 import org.junit.Assert.assertEquals
@@ -43,7 +47,7 @@ class NavegacionPayRoutineTest {
         iniciarConPerfil()
         ver("Hola, Mari")
         deslizar("Hola, Mari", avanzar = true)
-        ver("Elegir mes y año")
+        compose.onNodeWithContentDescription("Elegir mes y año").assertIsDisplayed()
         val tarjeta = compose.onNode(hasText("Alimentación ·", substring = true) and hasClickAction())
         val inicial = tarjeta.getUnclippedBoundsInRoot().left
         tarjeta.performTouchInput {
@@ -60,7 +64,7 @@ class NavegacionPayRoutineTest {
         assertTrue(eliminar.getUnclippedBoundsInRoot().left < editar.getUnclippedBoundsInRoot().left)
         compose.onNodeWithText("Editar").assertDoesNotExist()
         compose.onNodeWithText("Eliminar").assertDoesNotExist()
-        ver("Elegir mes y año")
+        compose.onNodeWithContentDescription("Elegir mes y año").assertIsDisplayed()
         eliminar.performClick()
         ver("¿Eliminar movimiento?")
         tocar("Cancelar")
@@ -136,15 +140,87 @@ class NavegacionPayRoutineTest {
         tocar("Movimientos")
         ver("Noviembre 2026")
         ver("Movimiento 21")
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(22)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Página 1 de 2"))
         ver("Página 1 de 2")
         tocar("Siguiente")
         ver("Noviembre 2026")
         ver("Movimiento 1")
         ver("Página 2 de 2")
+        tocar("Inicio")
+        tocar("Movimientos")
+        ver("Movimiento 1")
         compose.runOnIdle { datos.value = datos.value.copy(movimientos = datos.value.movimientos.drop(1)) }
         ver("Movimiento 21")
         compose.onNodeWithText("Página 2 de 2").assertDoesNotExist()
+    }
+
+    @Test
+    @OptIn(ExperimentalMaterial3Api::class)
+    fun selectorYRangoDeMovimientosSeSincronizanYLimpiarVuelveAlMesActual() {
+        val noviembre = YearMonth.from(fecha.hoy)
+        val octubre = noviembre.minusMonths(1)
+        val diciembre = noviembre.plusMonths(1)
+        val original = inicio.movimientos.first()
+        fun movimiento(id: Int, nombre: String, dia: LocalDate) = original.copy(
+            movimiento = original.movimiento.copy(
+                id = id, nombre = nombre, fecha = Date.from(dia.atStartOfDay(fecha.zona).toInstant()),
+            ),
+        )
+        val datos = inicio.copy(movimientos = listOf(
+            movimiento(1, "Gasto de octubre", octubre.atEndOfMonth()),
+            movimiento(2, "Primer día del mes", noviembre.atDay(1)),
+            movimiento(3, "Gasto dentro del rango", noviembre.atDay(19)),
+            movimiento(4, "Último día del mes", noviembre.atEndOfMonth()),
+            movimiento(5, "Gasto de diciembre", diciembre.atDay(1)),
+        ))
+        compose.setContent {
+            PayRoutineTheme {
+                NavegacionPayRoutine(EstadoPerfil(cargando = false, usuario = usuario), datos, {}, registrar = { _, _ -> })
+            }
+        }
+
+        tocar("Movimientos")
+        ver("Noviembre 2026")
+        ver(rangoEnPantalla(noviembre.atDay(1), noviembre.atEndOfMonth()))
+        ver("Primer día del mes")
+        ver("Último día del mes")
+        compose.onNodeWithText("Gasto de octubre").assertDoesNotExist()
+        compose.onNodeWithText("Gasto de diciembre").assertDoesNotExist()
+
+        val desde = noviembre.atDay(18)
+        val hasta = noviembre.atDay(20)
+        compose.onNodeWithContentDescription("Rango de fechas").performClick()
+        for (dia in listOf(desde, hasta)) {
+            val descripcion = requireNotNull(DatePickerDefaults.dateFormatter().formatDate(
+                dia.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+                compose.activity.resources.configuration.locales[0], forContentDescription = true,
+            ))
+            compose.onNode(hasText(descripcion, substring = true) and hasClickAction()).performClick()
+        }
+        tocar("Aplicar rango")
+        compose.onAllNodesWithText(rangoEnPantalla(desde, hasta)).assertCountEquals(2)
+        ver("Gasto dentro del rango")
+        compose.onNodeWithText("Primer día del mes").assertDoesNotExist()
+        compose.onNodeWithText("Último día del mes").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Mes anterior").performClick()
+        ver("Octubre 2026")
+        ver(rangoEnPantalla(octubre.atDay(1), octubre.atEndOfMonth()))
+        ver("Gasto de octubre")
+        compose.onNodeWithText("Gasto dentro del rango").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Elegir mes y año").performClick()
+        compose.onNodeWithContentDescription("Elegir mes").performClick()
+        compose.onNodeWithText("Diciembre").performScrollTo().performClick()
+        tocar("Aplicar")
+        ver("Diciembre 2026")
+        ver(rangoEnPantalla(diciembre.atDay(1), diciembre.atEndOfMonth()))
+        ver("Gasto de diciembre")
+
+        tocar("Limpiar filtros")
+        ver("Noviembre 2026")
+        ver(rangoEnPantalla(noviembre.atDay(1), noviembre.atEndOfMonth()))
+        ver("Gasto dentro del rango")
+        compose.onNodeWithText("Gasto de diciembre").assertDoesNotExist()
     }
 
     @Test

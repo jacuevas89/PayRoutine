@@ -24,6 +24,7 @@ import cl.payroutine.datos.local.entidad.Usuario
 import cl.payroutine.datos.repositorio.RepositorioFinanzas
 import cl.payroutine.ui.navegacion.NavegacionPayRoutine
 import cl.payroutine.ui.pantallas.PantallaNuevoMovimiento
+import cl.payroutine.ui.pantallas.rangoEnPantalla
 import cl.payroutine.ui.theme.PayRoutineTheme
 import cl.payroutine.viewmodel.CategoriasViewModel
 import cl.payroutine.viewmodel.EstadoCategorias
@@ -173,7 +174,7 @@ class CategoriasPantallasTest {
         compose.onNodeWithText("Movimientos").performClick()
         esperarTexto("Compra QA")
         compose.onNodeWithText("Categoría").performClick()
-        compose.onNodeWithText("Alimentación · Gasto").performClick()
+        compose.onNodeWithText("Alimentación").performClick()
         esperarTexto("Compra QA")
         compose.onNodeWithText("Inicio").performClick()
         compose.onNodeWithContentDescription("Ajustes").performClick()
@@ -228,6 +229,70 @@ class CategoriasPantallasTest {
         esperarTexto("Compra QA")
         compose.onNodeWithText("Categoría").assertExists()
         compose.onNodeWithText("Sin categoría ·", substring = true).assertExists()
+    }
+
+    @Test
+    fun tocarCategoriaAbreMovimientosDelMesActualYFiltraPorId() {
+        val fecha = FechaLocal(LocalDate.of(2026, 11, 20), ZoneOffset.UTC)
+        val mes = YearMonth.from(fecha.hoy)
+        runBlocking {
+            repositorio.crearCategoriaPersonalizada("Alimentación", TipoMovimiento.Ingreso)
+            val categorias = repositorio.observarCategorias().first()
+            val gasto = categorias.single { it.nombre == "Alimentación" && it.tipo == TipoMovimiento.Gasto }
+            val ingreso = categorias.single { it.nombre == "Alimentación" && it.tipo == TipoMovimiento.Ingreso }
+            val transporte = categorias.single { it.nombre == "Transporte" }
+            for ((categoria, fechaMovimiento, nombre) in listOf(
+                Triple(gasto, mes.atDay(1), "Compra del mes"),
+                Triple(gasto, mes.minusMonths(1).atEndOfMonth(), "Compra del mes anterior"),
+                Triple(ingreso, fecha.hoy, "Ingreso con categoría homónima"),
+                Triple(transporte, fecha.hoy, "Gasto de otra categoría"),
+            )) {
+                repositorio.insertar(Movimiento(
+                    tipo = categoria.tipo, monto = 5000L, categoriaId = categoria.id, nombre = nombre,
+                    fecha = Date.from(fechaMovimiento.atStartOfDay(fecha.zona).toInstant()),
+                ))
+            }
+        }
+        val usuario = Usuario("categorias-periodo-prueba", "María Pérez", "Mari")
+        val estados = observarEstados()
+        val datos = repositorio.observarInicio(flowOf(fecha))
+        compose.setContent {
+            val estado by estados.collectAsState(EstadoCategorias())
+            val inicio by datos.collectAsState(null)
+            PayRoutineTheme {
+                NavegacionPayRoutine(
+                    EstadoPerfil(cargando = false, usuario = usuario), inicio, {},
+                    categorias = estado, registrar = { _, _ -> },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Movimientos").performClick()
+        esperarTexto("Ingreso con categoría homónima")
+        compose.onNodeWithText("Ingresos").performClick()
+        compose.onNodeWithText("Categoría").performClick()
+        compose.onNodeWithText("Alimentación").performClick()
+        compose.onNodeWithContentDescription("Mes anterior").performClick()
+        compose.onNodeWithText("Octubre 2026").assertIsDisplayed()
+        compose.onNodeWithText("Inicio").performClick()
+        compose.onNodeWithContentDescription("Ajustes").performClick()
+        compose.onNodeWithText("Categorías").performClick()
+        compose.onNode(hasText("Alimentación") and hasClickAction()).performClick()
+
+        esperarTexto("Compra del mes")
+        compose.onNodeWithText("Todos").assertIsSelected()
+        compose.onNodeWithText("Noviembre 2026").assertIsDisplayed()
+        compose.onNodeWithText(rangoEnPantalla(mes.atDay(1), mes.atEndOfMonth())).assertIsDisplayed()
+        compose.onNodeWithText("Alimentación").assertExists()
+        compose.onNodeWithText("Compra del mes anterior").assertDoesNotExist()
+        compose.onNodeWithText("Ingreso con categoría homónima").assertDoesNotExist()
+        compose.onNodeWithText("Gasto de otra categoría").assertDoesNotExist()
+
+        compose.onNodeWithText("Alimentación").performClick()
+        compose.onNodeWithText("Categorías de gasto").assertExists()
+        compose.onNodeWithText("Categorías de ingreso").assertExists()
+        compose.onNodeWithText("Alimentación · Gasto").assertDoesNotExist()
+        compose.onNodeWithText("Alimentación · Ingreso").assertDoesNotExist()
     }
 
     private fun observarEstados() = repositorio.observarCategoriasConUso(YearMonth.of(2026, 11), ZoneOffset.UTC).map {

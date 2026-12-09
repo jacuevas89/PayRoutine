@@ -25,6 +25,7 @@ internal fun PantallaCategorias(
     reintentar: () -> Unit,
     aplicar: (CambioCategoria) -> Unit,
     limpiarOperacion: () -> Unit,
+    verMovimientos: (Int) -> Unit,
     volver: () -> Unit,
 ) {
     var ingreso by rememberSaveable { mutableStateOf(false) }
@@ -84,6 +85,7 @@ internal fun PantallaCategorias(
                                 fila,
                                 editar = { abrir(DialogoCategoria.Editar, fila.categoria.id) },
                                 eliminar = { abrir(DialogoCategoria.Eliminar, fila.categoria.id) },
+                                verMovimientos = { verMovimientos(fila.categoria.id) },
                             )
                         }
                     }
@@ -118,14 +120,19 @@ internal fun PantallaCategorias(
 }
 
 @Composable
-private fun TarjetaCategoria(fila: CategoriaConUso, editar: () -> Unit, eliminar: () -> Unit) {
+private fun TarjetaCategoria(
+    fila: CategoriaConUso,
+    editar: () -> Unit,
+    eliminar: () -> Unit,
+    verMovimientos: () -> Unit,
+) {
     val apariencia = aparienciaCategoria(fila.categoria)
     val cantidad = fila.cantidadMovimientosDelMes
     TarjetaConAccionesDeslizables(listOf(
         AccionDeslizable(TipoAccionDeslizable.Eliminar, eliminar),
         AccionDeslizable(TipoAccionDeslizable.Editar, editar),
     )) {
-        Tarjeta(Modifier.fillMaxWidth(), relleno = 12) {
+        Tarjeta(Modifier.fillMaxWidth(), relleno = 12, alPulsar = verMovimientos) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
