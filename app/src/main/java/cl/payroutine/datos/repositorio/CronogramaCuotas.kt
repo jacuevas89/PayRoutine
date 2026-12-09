@@ -25,7 +25,7 @@ internal data class CuotaProgramada(val vencimiento: LocalDate, val monto: Long)
 internal data class NuevaDeudaEnCuotas(
     val nombre: String,
     val montoTotal: Long,
-    val categoriaId: Int,
+    val categoriaId: Int?,
     val cuotasPagadas: Int,
     val cronograma: List<CuotaProgramada>,
     val recordatorio: OpcionesAvisoPago? = null,

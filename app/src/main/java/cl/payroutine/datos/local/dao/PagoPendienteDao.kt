@@ -15,6 +15,10 @@ data class PagoConCategoria(
     val nombreCategoria: String?,
     val nombreObligacion: String? = null,
     val fechaPago: Date? = null,
+    val categoriaId: Int? = null,
+    val obligacionEliminada: Boolean = false,
+    val nombreGasto: String? = null,
+    val categoriaGasto: String? = null,
 )
 
 @Dao
@@ -26,11 +30,14 @@ interface PagoPendienteDao {
     fun observarTodos(): Flow<List<PagoPendiente>>
 
     @Query("""
-        SELECT p.*, c.nombre AS nombreCategoria, o.nombre AS nombreObligacion, m.fecha AS fechaPago
+        SELECT p.*, c.nombre AS nombreCategoria, o.nombre AS nombreObligacion, m.fecha AS fechaPago,
+               o.categoria_id AS categoriaId, COALESCE(o.eliminada, 0) AS obligacionEliminada,
+               m.nombre AS nombreGasto, cm.nombre AS categoriaGasto
         FROM PagoPendiente p
         LEFT JOIN ObligacionPago o ON o.id = p.obligacion_id
         LEFT JOIN Categoria c ON c.id = o.categoria_id
         LEFT JOIN Movimiento m ON m.id = p.movimiento_id
+        LEFT JOIN Categoria cm ON cm.id = m.categoria_id
         ORDER BY p.fecha_vencimiento, p.id
     """)
     fun observarConCategoria(): Flow<List<PagoConCategoria>>

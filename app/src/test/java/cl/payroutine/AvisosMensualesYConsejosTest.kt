@@ -1,20 +1,18 @@
 package cl.payroutine
 
-import cl.payroutine.datos.local.EstadoConsejoInicio
-import cl.payroutine.datos.local.franjaConsejo
-
 import cl.payroutine.datos.local.entidad.ConsejoAhorro
 import cl.payroutine.datos.local.entidad.PreferenciasPresupuesto
 import cl.payroutine.datos.local.entidad.ULTIMO_DIA_ENTRE_SEMANA
 import cl.payroutine.datos.local.entidad.ULTIMO_DIA_MES
 import cl.payroutine.datos.local.entidad.fechaAviso
 import cl.payroutine.datos.local.entidad.siguienteAviso
-import cl.payroutine.ui.pantallas.consejoDeLaFranja
+import cl.payroutine.ui.pantallas.elegirConsejoDiario
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AvisosMensualesYConsejosTest {
@@ -45,28 +43,13 @@ class AvisosMensualesYConsejosTest {
     }
 
     @Test
-    fun consejoEsEstableHastaElMediodiaYLaMedianoche() {
+    fun elConsejoSeMantieneDuranteTodoElDiaYCambiaAlDiaSiguiente() {
         val consejos = (1..4).map { ConsejoAhorro(it.toString(), "Consejo $it", "Detalle", it) }
         val manana = tarde.withHour(0)
-        val primero = consejoDeLaFranja(consejos, manana)
-        assertEquals(primero, consejoDeLaFranja(consejos, manana.withHour(11).withMinute(59)))
-        val segundo = consejoDeLaFranja(consejos, manana.withHour(12))
-        assertNotEquals(primero, segundo)
-        assertEquals(segundo, consejoDeLaFranja(consejos, manana.withHour(23).withMinute(59)))
-        assertNotEquals(segundo, consejoDeLaFranja(consejos, manana.plusDays(1)))
-    }
-
-    @Test
-    fun reabrirCambiaElConsejoDescartadoYConservaLaRotacion() {
-        val consejos = (1..4).map { ConsejoAhorro(it.toString(), "Consejo $it", "Detalle", it) }
-        val manana = tarde.withHour(10)
-        val anterior = requireNotNull(consejoDeLaFranja(consejos, manana))
-        val estado = EstadoConsejoInicio(anterior.id, franjaConsejo(manana))
-        val reemplazo = consejoDeLaFranja(consejos, manana, estado)
-        assertNotEquals(anterior, reemplazo)
-        assertEquals(reemplazo, consejoDeLaFranja(consejos, manana.plusHours(1), estado))
-        val mediodia = manana.withHour(12)
-        assertNotEquals(reemplazo, consejoDeLaFranja(consejos, mediodia, estado))
-        assertEquals(consejoDeLaFranja(consejos, mediodia), consejoDeLaFranja(consejos, mediodia, estado))
+        val primero = elegirConsejoDiario(consejos, manana.toLocalDate())
+        assertEquals(primero, elegirConsejoDiario(consejos, manana.withHour(12).toLocalDate()))
+        assertEquals(primero, elegirConsejoDiario(consejos, manana.withHour(23).withMinute(59).toLocalDate()))
+        assertNotEquals(primero, elegirConsejoDiario(consejos, manana.plusDays(1).toLocalDate()))
+        assertNull(elegirConsejoDiario(emptyList(), manana.toLocalDate()))
     }
 }

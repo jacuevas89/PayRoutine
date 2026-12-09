@@ -6,6 +6,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import cl.payroutine.datos.local.dao.CategoriaDao
@@ -20,6 +21,7 @@ import cl.payroutine.datos.local.dao.RecordatorioMovimientoDao
 import cl.payroutine.datos.local.dao.RecordatorioPagoDao
 import cl.payroutine.datos.local.dao.UsuarioDao
 import cl.payroutine.datos.local.entidad.Categoria
+import cl.payroutine.datos.local.entidad.CatalogoCategorias
 import cl.payroutine.datos.local.entidad.AvisoEmitido
 import cl.payroutine.datos.local.entidad.ConsejoAhorro
 import cl.payroutine.datos.local.entidad.Movimiento
@@ -35,12 +37,12 @@ import cl.payroutine.datos.local.entidad.Usuario
 
 @Database(
     entities = [
-        Categoria::class, Movimiento::class, Presupuesto::class,
+        Categoria::class, CatalogoCategorias::class, Movimiento::class, Presupuesto::class,
         PagoPendiente::class, Usuario::class, RecordatorioMovimiento::class,
         PresupuestoMensual::class, PreferenciasPresupuesto::class, ObligacionPago::class,
         ConfiguracionAvisoPago::class, RecordatorioPago::class, ConsejoAhorro::class, AvisoEmitido::class,
     ],
-    version = 11,
+    version = 14,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3, spec = MigracionCategoriasPredefinidas::class),
@@ -48,6 +50,9 @@ import cl.payroutine.datos.local.entidad.Usuario
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 8, to = 9),
         AutoMigration(from = 10, to = 11),
+        AutoMigration(from = 11, to = 12),
+        AutoMigration(from = 12, to = 13),
+        AutoMigration(from = 13, to = 14, spec = MigracionHistorialBienvenida::class),
     ],
 )
 @TypeConverters(ConvertidoresRoom::class)
@@ -71,6 +76,19 @@ abstract class BaseDatosPayRoutine : RoomDatabase() {
                 BaseDatosPayRoutine::class.java,
                 nombre,
             ).addMigrations(MIGRACION_5_6, MIGRACION_6_7, MIGRACION_7_8, MIGRACION_9_10).build()
+    }
+}
+
+internal class MigracionHistorialBienvenida : AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        // Los contadores también conservan la huella de registros que ya se eliminaron.
+        db.execSQL("""
+            UPDATE Usuario SET
+                ha_registrado_pagos = EXISTS(SELECT 1 FROM PagoPendiente) OR
+                    EXISTS(SELECT 1 FROM sqlite_sequence WHERE name = 'PagoPendiente' AND seq > 0),
+                ha_registrado_movimientos = EXISTS(SELECT 1 FROM Movimiento) OR
+                    EXISTS(SELECT 1 FROM sqlite_sequence WHERE name = 'Movimiento' AND seq > 0)
+        """.trimIndent())
     }
 }
 

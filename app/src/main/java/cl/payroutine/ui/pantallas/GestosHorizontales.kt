@@ -3,6 +3,7 @@ package cl.payroutine.ui.pantallas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
@@ -91,18 +92,20 @@ internal fun TarjetaConAcciones(
             regresar = mostrarDerecha.takeIf { editar != null || lado == -1 },
         ).clipToBounds(),
     ) {
-        if (lado == 1 && editar != null) {
-            TextButton(onClick = { lado = 0; editarActual?.invoke() },
-                modifier = Modifier.align(Alignment.CenterStart).width(espacio)) {
-                Icon(Icons.Default.Edit, null, tint = VerdeMarca)
-                Text("Editar", color = VerdeMarca)
-            }
-        }
-        if (lado == -1 && eliminar != null) {
-            TextButton(onClick = { lado = 0; eliminarActual?.invoke() },
-                modifier = Modifier.align(Alignment.CenterEnd).width(espacio)) {
-                Icon(Icons.Default.Delete, null, tint = RojoGasto)
-                Text("Eliminar", color = RojoGasto)
+        if (lado != 0) {
+            Row(Modifier.align(if (lado == 1) Alignment.CenterStart else Alignment.CenterEnd)) {
+                if (eliminar != null && lado == -1) {
+                    TextButton(onClick = { lado = 0; eliminarActual?.invoke() }, modifier = Modifier.width(espacio)) {
+                        Icon(Icons.Default.Delete, null, tint = RojoGasto)
+                        Text("Eliminar", color = RojoGasto)
+                    }
+                }
+                if (editar != null && lado == 1) {
+                    TextButton(onClick = { lado = 0; editarActual?.invoke() }, modifier = Modifier.width(espacio)) {
+                        Icon(Icons.Default.Edit, null, tint = VerdeMarca)
+                        Text("Editar", color = VerdeMarca)
+                    }
+                }
             }
         }
         Box(Modifier.fillMaxWidth().offset(x = espacio * lado)) { contenido() }

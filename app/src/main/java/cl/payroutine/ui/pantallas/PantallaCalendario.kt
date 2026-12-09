@@ -60,7 +60,7 @@ internal fun PantallaCalendario(
     val pendientes = pendientesPorDia[dia].orEmpty()
     val pagosDelDia = realizadosPorDia[dia].orEmpty()
     val vencimientosPagados = remember(realizados, dia, fecha.zona) {
-        realizados.filter { it.fechaPago != dia && it.fila.diaVencimiento(fecha) == dia }
+        realizados.filter { !it.fila.obligacionEliminada && it.fechaPago != dia && it.fila.diaVencimiento(fecha) == dia }
     }
 
     fun seleccionar(diaNuevo: LocalDate) {
@@ -101,13 +101,13 @@ internal fun PantallaCalendario(
                     if (pagosDelDia.isNotEmpty()) Destacado("Pagos realizados este día")
                     pagosDelDia.forEach { realizado ->
                         val vencimiento = realizado.fila.diaVencimiento(fecha)
-                        val detalle = if (vencimiento == dia) realizado.fila.nombreCategoria ?: "Sin categoría"
+                        val detalle = if (realizado.fila.obligacionEliminada || vencimiento == dia) realizado.categoria ?: "Sin categoría"
                             else "Vencía el ${fechaEnPantalla(vencimiento)}"
                         FilaTarjeta(
-                            realizado.fila.pago.descripcion, detalle, montoEnPantalla(realizado.fila.pago.monto),
+                            realizado.descripcion, detalle, montoEnPantalla(realizado.fila.pago.monto),
                             "check", VerdeIngreso, FondoIngreso,
                         ) { verGasto(realizado.movimientoId) }
-                        if (vencimiento != dia && realizado.fila.nombreCategoria == null) Etiqueta("Sin categoría")
+                        if (!realizado.fila.obligacionEliminada && vencimiento != dia && realizado.categoria == null) Etiqueta("Sin categoría")
                     }
                     if (vencimientosPagados.isNotEmpty()) {
                         Pildora(
@@ -118,7 +118,7 @@ internal fun PantallaCalendario(
                         if (mostrarVencimientosPagados) {
                             vencimientosPagados.forEach { realizado ->
                                 FilaTarjeta(
-                                    realizado.fila.pago.descripcion, "Pagado el ${fechaEnPantalla(realizado.fechaPago)}",
+                                    realizado.descripcion, "Pagado el ${fechaEnPantalla(realizado.fechaPago)}",
                                     montoEnPantalla(realizado.fila.pago.monto), "check", VerdeIngreso, FondoIngreso,
                                 ) { verGasto(realizado.movimientoId) }
                             }

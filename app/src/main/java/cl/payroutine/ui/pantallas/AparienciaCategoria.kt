@@ -13,6 +13,13 @@ internal data class AparienciaCategoria(val icono: String, val color: Color, val
 @Composable
 @ReadOnlyComposable
 internal fun aparienciaCategoria(categoria: Categoria): AparienciaCategoria {
+    val apariencia = aparienciaPredeterminada(categoria)
+    return categoria.icono?.let { apariencia.copy(icono = it.recurso) } ?: apariencia
+}
+
+@Composable
+@ReadOnlyComposable
+private fun aparienciaPredeterminada(categoria: Categoria): AparienciaCategoria {
     if (!categoria.esPredefinida) {
         return if (categoria.tipo == TipoMovimiento.Ingreso) AparienciaCategoria("coin", VerdeIngreso, FondoIngreso)
         else AparienciaCategoria("coin", TextoSecundario, FondoSelector)

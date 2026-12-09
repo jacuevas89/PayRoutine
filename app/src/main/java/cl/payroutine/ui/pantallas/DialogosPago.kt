@@ -32,6 +32,7 @@ internal fun DialogoConfirmarPagos(
     estado: EstadoOperacionPago,
     cerrar: () -> Unit,
     pagar: (List<Int>, LocalDate, String) -> Unit,
+    cantidadEsperada: Int = vencimientos.size,
 ) {
     var dia by rememberSaveable { mutableLongStateOf(fechaLocal.hoy.toEpochDay()) }
     var nota by rememberSaveable { mutableStateOf("") }
@@ -39,8 +40,7 @@ internal fun DialogoConfirmarPagos(
     val fecha = LocalDate.ofEpochDay(dia)
     val total = vencimientos.sumOf { it.pago.monto.toBigDecimal() }
     val bloqueado = estado.guardando || estado.completada
-    val disponibles = vencimientos.isNotEmpty() &&
-        vencimientos.all { !it.pago.pagado && it.nombreCategoria != null }
+    val disponibles = vencimientos.isNotEmpty() && vencimientos.size == cantidadEsperada && vencimientos.none { it.pago.pagado }
 
     AlertDialog(
         onDismissRequest = { if (!bloqueado) cerrar() },
@@ -53,7 +53,7 @@ internal fun DialogoConfirmarPagos(
                         Column(Modifier.weight(1f)) {
                             Destacado(fila.pago.descripcion)
                             Etiqueta("Vence el ${fechaEnPantalla(vencimiento)}")
-                            fila.nombreCategoria?.let { Etiqueta(it) }
+                            Etiqueta(fila.nombreCategoria ?: "Sin categoría")
                         }
                         Destacado(montoEnPantalla(fila.pago.monto))
                     }
@@ -92,6 +92,42 @@ internal fun DialogoConfirmarPagos(
             mostrarCalendario = false
         }
     }
+}
+
+@Composable
+internal fun DialogoDeshacerCuotas(
+    cuotas: List<PagoConCategoria>,
+    cantidadEsperada: Int,
+    estado: EstadoOperacionPago,
+    cerrar: () -> Unit,
+    deshacer: () -> Unit,
+) {
+    val bloqueado = estado.guardando || estado.completada
+    val disponibles = cuotas.isNotEmpty() && cuotas.size == cantidadEsperada &&
+        cuotas.all { it.pago.pagado && it.pago.movimientoId != null && !it.obligacionEliminada }
+    AlertDialog(
+        onDismissRequest = { if (!bloqueado) cerrar() },
+        title = { Text(if (cantidadEsperada == 1) "¿Deshacer pago?" else "¿Deshacer pagos?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (cantidadEsperada == 1) "La cuota volverá a Pendientes y se retirará su gasto."
+                    else "Las cuotas volverán a Pendientes y se retirarán sus gastos.")
+                cuotas.forEach {
+                    Etiqueta("${it.pago.descripcion} · ${montoEnPantalla(it.pago.monto)}")
+                }
+                val error = estado.error ?: if (!disponibles && !bloqueado) "Vuelve a seleccionar las cuotas pagadas." else null
+                if (error != null) Etiqueta(error, RojoGasto)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = deshacer, enabled = !bloqueado && disponibles) {
+                Text(if (estado.guardando) "Guardando…" else if (cantidadEsperada == 1) "Deshacer pago" else "Deshacer pagos",
+                    color = RojoGasto)
+            }
+        },
+        dismissButton = { TextButton(onClick = cerrar, enabled = !bloqueado) { Text("Cancelar") } },
+        properties = DialogProperties(dismissOnBackPress = !bloqueado, dismissOnClickOutside = !bloqueado),
+    )
 }
 
 @Composable
