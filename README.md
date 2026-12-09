@@ -13,6 +13,13 @@ La **versión 1.0** corresponde al prototipo funcional del proyecto, o producto 
 - Organizar pagos pendientes y cuotas, consultar sus vencimientos y programar recordatorios.
 - Consultar el saldo mensual, los totales de ingresos y gastos, y la distribución de gastos por categoría.
 
+## Descargar el prototipo
+
+PayRoutine 1.0 es el prototipo funcional (MVP) del proyecto. El APK de depuración es compatible con Android 8.0 (API 26) o superior.
+
+- [Descargar PayRoutine 1.0 para Android (.apk)](https://github.com/jacuevas89/PayRoutine/releases/download/v1.0/PayRoutine-v1.0-mvp-aecc6e8.apk)
+- [Ver las notas de la versión 1.0](https://github.com/jacuevas89/PayRoutine/releases/tag/v1.0)
+
 ## Compilar y ejecutar en Android Studio
 
 ### Requisitos
