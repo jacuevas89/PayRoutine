@@ -91,7 +91,7 @@ class FinanzasViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) 
 }
 
 internal fun RepositorioFinanzas.observarInicio(fechas: Flow<FechaLocal>): Flow<DatosInicio> =
-    combine(fechas, observarMovimientosConCategoria(), observarPagos(), ::calcularInicio)
+    combine(fechas, observarMovimientosConCategoria(), observarPagos(), observarUsuario(), ::calcularInicio)
 
 internal fun observarFechaLocal(contexto: Context) = callbackFlow {
     fun publicarFecha() {

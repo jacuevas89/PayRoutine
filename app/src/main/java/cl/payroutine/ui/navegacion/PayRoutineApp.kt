@@ -1,7 +1,5 @@
 package cl.payroutine.ui.navegacion
 
-import cl.payroutine.datos.local.EstadoConsejoInicio
-
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -108,12 +106,10 @@ internal fun PayRoutineApp(
     usuarioDelAviso: String?,
     avisoDePresupuesto: Boolean,
     vencimientoDelAviso: Int?,
-    cambiarTema: (TemaVisual) -> Unit,
-    cambiarPatronFondo: (PatronFondoInicio) -> Unit,
+    cambiarApariencia: (TemaVisual, PatronFondoInicio) -> Unit,
     mostrarConsejos: Boolean,
     cambiarVisibilidadConsejos: (Boolean) -> Unit,
-    tarjetaConsejo: EstadoConsejoInicio,
-    descartarConsejo: (String) -> Unit,
+    registrarPresentacionDeConsejo: (LocalDate) -> Boolean,
     consumirAviso: () -> Unit,
 ) {
     val estado by perfil.estado.collectAsState()
@@ -142,12 +138,10 @@ internal fun PayRoutineApp(
         usuarioDelAviso = usuarioDelAviso,
         avisoDePresupuesto = avisoDePresupuesto,
         vencimientoDelAviso = vencimientoDelAviso,
-        cambiarTema = cambiarTema,
-        cambiarPatronFondo = cambiarPatronFondo,
+        cambiarApariencia = cambiarApariencia,
         mostrarConsejos = mostrarConsejos,
         cambiarVisibilidadConsejos = cambiarVisibilidadConsejos,
-        tarjetaConsejo = tarjetaConsejo,
-        descartarConsejo = descartarConsejo,
+        registrarPresentacionDeConsejo = registrarPresentacionDeConsejo,
         consumirAviso = consumirAviso,
         registrar = perfil::registrar,
     )
@@ -174,12 +168,10 @@ internal fun NavegacionPayRoutine(
     usuarioDelAviso: String? = null,
     avisoDePresupuesto: Boolean = false,
     vencimientoDelAviso: Int? = null,
-    cambiarTema: (TemaVisual) -> Unit = {},
-    cambiarPatronFondo: (PatronFondoInicio) -> Unit = {},
+    cambiarApariencia: (TemaVisual, PatronFondoInicio) -> Unit = { _, _ -> },
     mostrarConsejos: Boolean = true,
     cambiarVisibilidadConsejos: (Boolean) -> Unit = {},
-    tarjetaConsejo: EstadoConsejoInicio = EstadoConsejoInicio(),
-    descartarConsejo: (String) -> Unit = {},
+    registrarPresentacionDeConsejo: (LocalDate) -> Boolean = { false },
     consumirAviso: () -> Unit = {},
     registrar: (String, String) -> Unit,
 ) {
@@ -232,12 +224,10 @@ internal fun NavegacionPayRoutine(
                 estadoPagos, reintentarPagos,
                 recordatorios, presupuesto, preferencias, usuarioDelAviso, avisoDePresupuesto,
                 vencimientoDelAviso = vencimientoDelAviso,
-                cambiarTema = cambiarTema,
-                cambiarPatronFondo = cambiarPatronFondo,
+                cambiarApariencia = cambiarApariencia,
                 mostrarConsejos = mostrarConsejos,
                 cambiarVisibilidadConsejos = cambiarVisibilidadConsejos,
-                tarjetaConsejo = tarjetaConsejo,
-                descartarConsejo = descartarConsejo,
+                registrarPresentacionDeConsejo = registrarPresentacionDeConsejo,
                 consumirAviso = consumirAviso,
             )
         }
@@ -267,12 +257,10 @@ private fun NavegacionPrincipal(
     usuarioDelAviso: String?,
     avisoDePresupuesto: Boolean,
     vencimientoDelAviso: Int?,
-    cambiarTema: (TemaVisual) -> Unit,
-    cambiarPatronFondo: (PatronFondoInicio) -> Unit,
+    cambiarApariencia: (TemaVisual, PatronFondoInicio) -> Unit,
     mostrarConsejos: Boolean,
     cambiarVisibilidadConsejos: (Boolean) -> Unit,
-    tarjetaConsejo: EstadoConsejoInicio,
-    descartarConsejo: (String) -> Unit,
+    registrarPresentacionDeConsejo: (LocalDate) -> Boolean,
     consumirAviso: () -> Unit,
 ) {
     val navegador = rememberNavController()
@@ -283,7 +271,6 @@ private fun NavegacionPrincipal(
     val datosActuales by rememberUpdatedState(inicio)
     val consejosActuales by rememberUpdatedState(consejos)
     val mostrarConsejosActual by rememberUpdatedState(mostrarConsejos)
-    val tarjetaConsejoActual by rememberUpdatedState(tarjetaConsejo)
     val historial = remember(recordatorios, usuario.id) { recordatorios?.historial(usuario.id) }
         ?.collectAsState(initial = null)?.value
     val historialActual by rememberUpdatedState(historial)
@@ -402,8 +389,7 @@ private fun NavegacionPrincipal(
                         verAjustes = { abrir(origen, AJUSTES) },
                         verMovimiento = { abrir(origen, "$DETALLE_MOVIMIENTO/$it") },
                         consejos = if (mostrarConsejosActual) consejosActuales else emptyList(),
-                        tarjetaConsejo = tarjetaConsejoActual,
-                        descartarConsejo = descartarConsejo,
+                        registrarPresentacionDeConsejo = registrarPresentacionDeConsejo,
                         verConsejos = { abrir(origen, CONSEJOS_AHORRO) },
                         editarMovimiento = { abrir(origen, "$EDITAR_MOVIMIENTO/$it") },
                         eliminarMovimiento = { abrir(origen, "$DETALLE_MOVIMIENTO/$it?eliminar=true") },
@@ -601,8 +587,7 @@ private fun NavegacionPrincipal(
                         verRecordatorios = { abrir(origen, RECORDATORIOS) },
                         verConsejos = { abrir(origen, CONSEJOS_AHORRO) },
                         verDatosYPrivacidad = { abrir(origen, DATOS_Y_PRIVACIDAD) },
-                        cambiarTema = cambiarTema,
-                        cambiarPatronFondo = cambiarPatronFondo,
+                        cambiarApariencia = cambiarApariencia,
                         mostrarConsejos = mostrarConsejosActual,
                         cambiarVisibilidadConsejos = cambiarVisibilidadConsejos,
                     )

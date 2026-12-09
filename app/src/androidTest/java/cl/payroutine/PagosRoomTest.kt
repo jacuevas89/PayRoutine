@@ -432,7 +432,7 @@ class PagosRoomTest {
                 val pendiente = repositorio.observarPagosPendientes().first().single()
                 assertEquals("Pendiente anterior", pendiente.pago.descripcion)
                 assertNull(pendiente.nombreCategoria)
-                assertEquals(13, base.openHelper.readableDatabase.version)
+                assertEquals(14, base.openHelper.readableDatabase.version)
                 val zona = ZoneId.systemDefault()
                 val vencimiento = LocalDate.now(zona).plusDays(3)
                 repositorio.editarVencimiento(pendiente.pago, NuevoPagoUnico("Cuota anterior", 22000, vencimiento, null), zona)
@@ -470,7 +470,7 @@ class PagosRoomTest {
             try {
                 val repositorio = RepositorioFinanzas(base)
                 val cuotas = repositorio.observarPagosConCategoria().first()
-                assertEquals(13, base.openHelper.readableDatabase.version)
+                assertEquals(14, base.openHelper.readableDatabase.version)
                 assertEquals(listOf(8, 8), cuotas.map { it.pago.obligacionId })
                 assertEquals(listOf(true, false), cuotas.map { it.pago.pagado })
                 assertEquals("Computación", cuotas.first().nombreObligacion)
@@ -498,7 +498,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(13, base.openHelper.readableDatabase.version)
+                assertEquals(14, base.openHelper.readableDatabase.version)
                 assertEquals("recordatorio", repositorio.obtenerRecordatorio()?.programacionId)
                 assertTrue(repositorio.existePresupuesto(YearMonth.of(2026, 11)))
                 val pago = repositorio.observarPagos().first().single()
@@ -526,7 +526,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(13, base.openHelper.readableDatabase.version)
+                assertEquals(14, base.openHelper.readableDatabase.version)
                 val anterior = repositorio.observarPagos().first().first()
                 assertTrue(anterior.pagado)
                 assertNull(anterior.movimientoId)
@@ -556,7 +556,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(13, base.openHelper.readableDatabase.version)
+                assertEquals(14, base.openHelper.readableDatabase.version)
                 assertEquals(17, repositorio.observarPagos().first().single().movimientoId)
                 assertEquals(7, repositorio.observarMovimientosConCategoria().first().single().pagoId)
                 assertTrue(repositorio.observarConfiguracionesAvisosPago("perfil-v8").first().isEmpty())
@@ -630,7 +630,7 @@ class PagosRoomTest {
             val base = BaseDatosPayRoutine.crear(contexto, nombre)
             try {
                 val repositorio = RepositorioFinanzas(base)
-                assertEquals(13, base.openHelper.readableDatabase.version)
+                assertEquals(14, base.openHelper.readableDatabase.version)
                 val categoria = repositorio.observarCategorias().first().single()
                 assertNull(categoria.icono)
                 repositorio.prepararCategoriasIniciales()
@@ -665,7 +665,7 @@ class PagosRoomTest {
             try {
                 val repositorio = RepositorioFinanzas(base)
                 val estado = EstadoPagos(cargando = false, pagos = repositorio.observarPagosConCategoria().first())
-                assertEquals(13, base.openHelper.readableDatabase.version)
+                assertEquals(14, base.openHelper.readableDatabase.version)
                 assertEquals(9, estado.pendientes.single().pago.id)
                 assertFalse(estado.pagos.any { it.obligacionEliminada })
                 assertEquals(listOf(7, 9), estado.cuotasPorObligacion.getValue(8).map { it.pago.id })
@@ -680,6 +680,40 @@ class PagosRoomTest {
             contexto.deleteDatabase(nombre)
         }
         Unit
+    }
+
+    @Test
+    fun migraHistorialDeBienvenidaInclusoSiLosRegistrosSeHabianEliminado() = runBlocking {
+        for (teniaHistorial in listOf(false, true)) {
+            val nombre = "bienvenida-v13-${UUID.randomUUID()}.db"
+            try {
+                prepararBaseAnterior(nombre, 13) {
+                    execSQL("INSERT INTO Usuario VALUES ('perfil-v13', 'María Pérez', 'Mari')")
+                    if (teniaHistorial) {
+                        execSQL("""INSERT INTO PagoPendiente (descripcion, monto, fecha_vencimiento, es_cuota, pagado)
+                            VALUES ('Pago anterior', 1000, 0, 0, 0)""")
+                        execSQL("INSERT INTO Movimiento (tipo, monto, fecha, nombre) VALUES ('Gasto', 1000, 0, 'Gasto anterior')")
+                        execSQL("DELETE FROM PagoPendiente")
+                        execSQL("DELETE FROM Movimiento")
+                    }
+                }
+                val base = BaseDatosPayRoutine.crear(contexto, nombre)
+                try {
+                    val repositorio = RepositorioFinanzas(base)
+                    val usuario = requireNotNull(repositorio.observarUsuario().first())
+                    assertEquals(14, base.openHelper.readableDatabase.version)
+                    assertEquals("perfil-v13", usuario.id)
+                    assertEquals(teniaHistorial, usuario.haRegistradoPagos)
+                    assertEquals(teniaHistorial, usuario.haRegistradoMovimientos)
+                    assertTrue(repositorio.observarPagos().first().isEmpty())
+                    assertTrue(repositorio.observarMovimientos().first().isEmpty())
+                } finally {
+                    base.close()
+                }
+            } finally {
+                contexto.deleteDatabase(nombre)
+            }
+        }
     }
 
     private fun prepararBaseAnterior(nombre: String, versionEsquema: Int, insertar: SQLiteDatabase.() -> Unit) {

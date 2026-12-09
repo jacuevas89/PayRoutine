@@ -59,7 +59,10 @@ class BorradoDatosTest {
                 val sqlite = base.openHelper.writableDatabase
                 sqlite.execSQL("CREATE TRIGGER fallar_borrado BEFORE DELETE ON Usuario BEGIN SELECT RAISE(ABORT, 'Fallo simulado'); END")
                 assertTrue(runCatching { repositorio.eliminarTodosLosDatos() }.exceptionOrNull() is SQLiteException)
-                assertEquals(usuario, repositorio.observarUsuario().first())
+                assertEquals(
+                    usuario.copy(haRegistradoPagos = true, haRegistradoMovimientos = true),
+                    repositorio.observarUsuario().first(),
+                )
                 assertEquals(recordatorio, repositorio.obtenerRecordatorio())
                 assertEquals(
                     (predefinidas + categoria.copy(id = idCategoria) + homonima.copy(id = idHomonima)).toSet(),
@@ -100,6 +103,8 @@ class BorradoDatosTest {
                 val nuevo = requireNotNull(repositorio.observarUsuario().first())
                 assertEquals(nuevo.id, UUID.fromString(nuevo.id).toString())
                 assertNotEquals(idAnterior, nuevo.id)
+                assertFalse(nuevo.haRegistradoPagos)
+                assertFalse(nuevo.haRegistradoMovimientos)
                 assertEquals(categorias, repositorio.observarCategorias().first())
             } finally {
                 reabierta.close()

@@ -81,11 +81,8 @@ class HistorialCalendarioPagosTest {
                 PantallaPagos(estado, fecha, reintentar = {}, verCalendario = {}, verPago = {}, verGasto = { gastoAbierto = it })
             }
         }
+        compose.onNodeWithText("Enero 2027").assertIsDisplayed()
         compose.onNodeWithText("Pagados").performClick()
-        compose.onNodeWithContentDescription("Elegir período de pagos").performClick()
-        compose.onNodeWithContentDescription("Elegir período").performClick()
-        compose.onNodeWithText("Mes y año").performClick()
-        compose.onNodeWithText("Aplicar").performClick()
         compose.onNodeWithText("Enero 2027").assertIsDisplayed()
         compose.onNodeWithText("2 pagos realizados").assertIsDisplayed()
         compose.onNodeWithText(montoEnPantalla(20000)).assertIsDisplayed()

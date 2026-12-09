@@ -79,7 +79,8 @@ internal fun PantallaPagos(
 ) {
     val mesActual = YearMonth.from(fecha.hoy)
     var pestana by rememberSaveable { mutableStateOf(PestanaPagos.Pendientes) }
-    var periodo by rememberSaveable { mutableStateOf<PeriodoPagos>(PeriodoPagos.Todos) }
+    var periodoElegido by rememberSaveable { mutableStateOf<PeriodoPagos?>(null) }
+    val periodo = periodoElegido ?: PeriodoPagos.Mes(mesActual)
     var mostrarSelector by rememberSaveable { mutableStateOf(false) }
     var seleccionando by rememberSaveable { mutableStateOf(false) }
     var elegidos by rememberSaveable { mutableStateOf(intArrayOf()) }
@@ -98,7 +99,7 @@ internal fun PantallaPagos(
     }
     fun cambiarPeriodo(nuevo: PeriodoPagos) {
         cancelarSeleccion()
-        periodo = nuevo
+        periodoElegido = nuevo
         mostrarSelector = false
     }
     fun confirmar(vencimientos: IntArray) {

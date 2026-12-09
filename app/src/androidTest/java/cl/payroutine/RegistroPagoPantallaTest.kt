@@ -100,6 +100,7 @@ class RegistroPagoPantallaTest {
             }
         }
 
+        mostrarTodosLosPeriodos()
         val botonSeleccion = compose.onNodeWithText("Selección múltiple")
         val posicionSeleccion = botonSeleccion.getUnclippedBoundsInRoot().top
         botonSeleccion.performClick()
@@ -155,6 +156,7 @@ class RegistroPagoPantallaTest {
             }
         }
 
+        mostrarTodosLosPeriodos()
         val casos = listOf(
             -1L to "Vencido",
             0L to "Vence hoy",
@@ -246,5 +248,12 @@ class RegistroPagoPantallaTest {
         } finally {
             base.close()
         }
+    }
+
+    private fun mostrarTodosLosPeriodos() {
+        compose.onNodeWithContentDescription("Elegir período de pagos").performClick()
+        compose.onNodeWithContentDescription("Elegir período").performClick()
+        compose.onNodeWithText("Todos los períodos").performClick()
+        compose.onNodeWithText("Aplicar").performClick()
     }
 }

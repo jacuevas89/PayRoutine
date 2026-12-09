@@ -249,6 +249,7 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
             ),
         )
         datos.recordatorio?.let { configurarAvisoPago(requireNotNull(usuarioDao.idActual()), id.toInt(), it) }
+        usuarioDao.marcarRegistroDePago()
         id
     }
 
@@ -273,6 +274,7 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
         }
         val id = pagoPendienteDao.insertarTodas(vencimientos).first()
         datos.recordatorio?.let { configurarAvisoPago(requireNotNull(usuarioDao.idActual()), id.toInt(), it) }
+        usuarioDao.marcarRegistroDePago()
         id
     }
 
@@ -435,6 +437,7 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
             }
             avisoPagoDao.reiniciarVencimiento(pago.id)
         }
+        usuarioDao.marcarRegistroDeMovimiento()
     }
 
     internal suspend fun deshacerPago(id: Int, movimientoId: Int) = baseDatos.withTransaction {
@@ -580,7 +583,7 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
     }
 
     suspend fun registrarMovimiento(datos: NuevoMovimiento): Long = baseDatos.withTransaction {
-        movimientoDao.insertar(prepararMovimiento(datos))
+        insertarMovimiento(prepararMovimiento(datos))
     }
 
     suspend fun editarMovimiento(id: Int, datos: NuevoMovimiento): Boolean = baseDatos.withTransaction {
@@ -624,9 +627,19 @@ class RepositorioFinanzas(private val baseDatos: BaseDatosPayRoutine) {
     }
 
     suspend fun insertar(categoria: Categoria) = categoriaDao.insertar(categoria)
-    suspend fun insertar(movimiento: Movimiento) = movimientoDao.insertar(movimiento)
+    suspend fun insertar(movimiento: Movimiento) = baseDatos.withTransaction { insertarMovimiento(movimiento) }
     suspend fun insertar(presupuesto: Presupuesto) = presupuestoDao.insertar(presupuesto)
-    suspend fun insertar(pago: PagoPendiente) = pagoPendienteDao.insertar(pago)
+    suspend fun insertar(pago: PagoPendiente) = baseDatos.withTransaction {
+        val id = pagoPendienteDao.insertar(pago)
+        usuarioDao.marcarRegistroDePago()
+        id
+    }
+
+    private suspend fun insertarMovimiento(movimiento: Movimiento): Long {
+        val id = movimientoDao.insertar(movimiento)
+        usuarioDao.marcarRegistroDeMovimiento()
+        return id
+    }
 
     suspend fun actualizar(categoria: Categoria) = categoriaDao.actualizar(categoria)
     suspend fun actualizar(movimiento: Movimiento) = movimientoDao.actualizar(movimiento)

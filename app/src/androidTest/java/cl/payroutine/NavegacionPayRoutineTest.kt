@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -41,6 +43,34 @@ import org.junit.runner.RunWith
 class NavegacionPayRoutineTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun lasGuiasDeInicioAcompananLosEnlacesYSeOcultanPorSeparado() {
+        var perfil by mutableStateOf(usuario)
+        compose.setContent {
+            PayRoutineTheme {
+                NavegacionPayRoutine(
+                    EstadoPerfil(cargando = false, usuario = perfil),
+                    calcularInicio(fecha, emptyList(), emptyList(), perfil), {}, registrar = { _, _ -> },
+                )
+            }
+        }
+        compose.onNodeWithText("Añade tu primer pago").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Añade tu primer gasto o ingreso").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("Ver pagos") and hasClickAction()).performScrollTo().performClick()
+        ver("Pagos pendientes")
+        ver("Noviembre 2026")
+        tocar("Inicio")
+        compose.onNode(hasText("Ver todos") and hasClickAction()).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Elegir mes y año").assertIsDisplayed()
+        tocar("Inicio")
+
+        compose.runOnIdle { perfil = perfil.copy(haRegistradoPagos = true) }
+        compose.onNodeWithText("Añade tu primer pago").assertDoesNotExist()
+        compose.onNodeWithText("Añade tu primer gasto o ingreso").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { perfil = perfil.copy(haRegistradoMovimientos = true) }
+        compose.onNodeWithText("Añade tu primer gasto o ingreso").assertDoesNotExist()
+    }
 
     @Test
     fun gestoDeTarjetaTienePrioridadYEliminarRequiereConfirmacion() {

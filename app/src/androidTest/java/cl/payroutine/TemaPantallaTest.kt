@@ -5,6 +5,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -20,6 +22,10 @@ import cl.payroutine.ui.theme.Fondo
 import cl.payroutine.ui.theme.NaranjaAlerta
 import cl.payroutine.ui.theme.PayRoutineTheme
 import cl.payroutine.viewmodel.EstadoPerfil
+import cl.payroutine.viewmodel.FechaLocal
+import cl.payroutine.viewmodel.calcularInicio
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -32,37 +38,37 @@ class TemaPantallaTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun cerrarConsejoOcultaLaTarjetaYAlReabrirMuestraOtro() {
+    fun cerrarConsejoLoOcultaHastaElDiaSiguienteInclusoAlVolverAInicio() {
         val contexto = compose.activity.applicationContext
         val nombre = "consejo-cerrado-${UUID.randomUUID()}"
         val preferencias = PreferenciasTema(contexto, nombre)
         val consejos = (1..4).map { ConsejoAhorro("$it", "Consejo de prueba $it", "Detalle", it) }
+        var dia by mutableStateOf(LocalDate.of(2026, 12, 8))
         try {
             compose.setContent {
-                val tarjeta by preferencias.tarjetaConsejo.collectAsState()
                 PayRoutineTheme {
                     NavegacionPayRoutine(
                         estado = EstadoPerfil(cargando = false, usuario = Usuario("prueba", "Perfil de prueba", "Prueba")),
-                        inicio = null,
+                        inicio = calcularInicio(FechaLocal(dia, ZoneOffset.UTC), emptyList(), emptyList()),
                         reintentarCarga = {},
                         consejos = consejos,
-                        tarjetaConsejo = tarjeta,
-                        descartarConsejo = preferencias::descartarConsejo,
+                        registrarPresentacionDeConsejo = preferencias::registrarPresentacionDeConsejo,
                         registrar = { _, _ -> },
                     )
                 }
             }
+            val anterior = consejos.single { consejo ->
+                compose.onAllNodesWithText(consejo.titulo).fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithContentDescription("Cerrar consejo").performClick()
             compose.onNodeWithContentDescription("Cerrar consejo").assertDoesNotExist()
             compose.onNodeWithText("Consejos de ahorro").assertDoesNotExist()
-            val guardado = PreferenciasTema(contexto, nombre).tarjetaConsejo.value
-            assertEquals(true, guardado.oculto)
+            assertEquals(false, PreferenciasTema(contexto, nombre).registrarPresentacionDeConsejo(dia))
             compose.onNodeWithText("Movimientos").performClick()
             compose.onNodeWithText("Inicio").performClick()
             compose.onNodeWithContentDescription("Cerrar consejo").assertDoesNotExist()
-            compose.runOnIdle { preferencias.reabrirConsejo() }
+            compose.runOnIdle { dia = dia.plusDays(1) }
             compose.onNodeWithContentDescription("Cerrar consejo").assertIsDisplayed()
-            val anterior = consejos.single { it.id == guardado.descartado }
             compose.onNodeWithText(anterior.titulo).assertDoesNotExist()
             compose.onNode(hasText("Consejo de prueba", substring = true) and hasClickAction()).performClick()
             compose.onNodeWithText("Consejos de ahorro").assertIsDisplayed()
@@ -82,11 +88,12 @@ class TemaPantallaTest {
                 PayRoutineTheme {
                     NavegacionPayRoutine(
                         estado = EstadoPerfil(cargando = false, usuario = Usuario("prueba", "Perfil de prueba", "Prueba")),
-                        inicio = null,
+                        inicio = calcularInicio(FechaLocal(LocalDate.of(2026, 12, 8), ZoneOffset.UTC), emptyList(), emptyList()),
                         reintentarCarga = {},
                         consejos = listOf(ConsejoAhorro("prueba", "Consejo comprobable", "Detalle", 1)),
                         mostrarConsejos = mostrar,
                         cambiarVisibilidadConsejos = preferencias::mostrarConsejos,
+                        registrarPresentacionDeConsejo = preferencias::registrarPresentacionDeConsejo,
                         registrar = { _, _ -> },
                     )
                 }
@@ -94,6 +101,7 @@ class TemaPantallaTest {
             compose.onNode(hasText("Consejo comprobable") and hasClickAction()).performClick()
             compose.onNodeWithText("Consejos de ahorro").assertExists()
             compose.onNodeWithContentDescription("Volver").performClick()
+            compose.onNodeWithText("Consejo comprobable").assertDoesNotExist()
             compose.onNodeWithContentDescription("Ajustes").performClick()
             compose.onNodeWithText("Mostrar consejos en Inicio").performScrollTo().assertIsOn().performClick()
             compose.onNodeWithContentDescription("Volver").performClick()
@@ -124,8 +132,7 @@ class TemaPantallaTest {
                         estado = EstadoPerfil(cargando = false, usuario = usuario),
                         inicio = null,
                         reintentarCarga = {},
-                        cambiarTema = preferencias::seleccionar,
-                        cambiarPatronFondo = preferencias::seleccionarPatron,
+                        cambiarApariencia = preferencias::seleccionarApariencia,
                     ) { _, _ -> }
                 }
             }
@@ -135,7 +142,18 @@ class TemaPantallaTest {
             filaTema.performScrollTo().assertTextContains("Claro").performClick()
             val enDialogo = hasAnyAncestor(isDialog())
             compose.onNode(hasText("Claro") and enDialogo).assertIsSelected()
-            compose.onNode(hasText("Oscuro") and enDialogo).performClick()
+            compose.onNode(hasText("Oscuro") and enDialogo).performClick().assertIsSelected()
+            compose.onNode(hasText("Figuras") and enDialogo).performScrollTo().performClick().assertIsSelected()
+            compose.runOnIdle {
+                assertEquals(TemaVisual.Claro, preferencias.tema.value)
+                assertEquals(PatronFondoInicio.Curvas, preferencias.patronFondo.value)
+            }
+            compose.onNodeWithText("Cancelar").performClick()
+            filaTema.assertTextContains("Claro").performClick()
+            compose.onNode(hasText("Curvas") and enDialogo).performScrollTo().assertIsSelected()
+            compose.onNode(hasText("Oscuro") and enDialogo).performScrollTo().performClick()
+            compose.onNode(hasText("Figuras") and enDialogo).performScrollTo().performClick()
+            compose.onNodeWithText("Aceptar").performClick()
             filaTema.assertTextContains("Oscuro")
             compose.runOnIdle {
                 assertEquals(
@@ -143,17 +161,15 @@ class TemaPantallaTest {
                     coloresMostrados,
                 )
                 assertEquals(TemaVisual.Oscuro, PreferenciasTema(contexto, nombre).tema.value)
+                assertEquals(PatronFondoInicio.Figuras, PreferenciasTema(contexto, nombre).patronFondo.value)
             }
 
             filaTema.performClick()
             compose.onNode(hasText("Oscuro") and enDialogo).assertIsSelected()
-            compose.onNode(hasText("Curvas") and enDialogo).performScrollTo().assertIsSelected()
-            compose.onNode(hasText("Figuras") and enDialogo).performScrollTo().performClick()
-            filaTema.performClick()
             compose.onNode(hasText("Figuras") and enDialogo).performScrollTo().assertIsSelected()
             compose.onNode(hasText("Puntos") and enDialogo).performScrollTo().performClick()
-            filaTema.performClick()
-            compose.onNode(hasText("Claro") and enDialogo).performClick()
+            compose.onNode(hasText("Claro") and enDialogo).performScrollTo().performClick()
+            compose.onNodeWithText("Aceptar").performClick()
             filaTema.assertTextContains("Claro")
             filaTema.performClick()
             compose.onNode(hasText("Puntos") and enDialogo).performScrollTo().assertIsSelected()
